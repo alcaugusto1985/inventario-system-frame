@@ -1,0 +1,407 @@
+﻿<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hostname: MTZNSYS46</title>
+    <style>
+        :root {
+            --bg-color: #f1f5f9;
+            --card-bg: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border-color: #e2e8f0;
+            --primary-blue: #2563eb;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+        body { background-color: var(--bg-color); color: var(--text-main); padding: 24px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        
+        /* Banner Superior com degradÃª suave e moderno */
+        .header-banner {
+            background: linear-gradient(135deg, #0f2b92 0%, #1d4ed8 50%, #3b82f6 100%);
+            color: #ffffff;
+            padding: 26px 32px;
+            border-radius: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 10px 25px -5px rgba(15, 43, 146, 0.35);
+            margin-bottom: 24px;
+        }
+        .header-banner h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; letter-spacing: -0.3px; }
+        .header-banner p { font-size: 14px; opacity: 0.9; margin-bottom: 12px; }
+
+        /* BotÃ£o para abrir planilha consolidada */
+        .btn-excel {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            color: #ffffff;
+            text-decoration: none;
+            padding: 7px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+        .btn-excel:hover {
+            background: rgba(255, 255, 255, 0.32);
+            border-color: #ffffff;
+            transform: translateY(-1px);
+        }
+
+        /* Logomarca System Frame integrada */
+        .header-logo {
+            display: flex;
+            align-items: center;
+        }
+
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .kpi-card {
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 14px;
+            border-left: 5px solid transparent;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .kpi-card.blue { border-left-color: #3b82f6; }
+        .kpi-card.green { border-left-color: #10b981; }
+        .kpi-card.orange { border-left-color: #f59e0b; }
+        .kpi-card.purple { border-left-color: #8b5cf6; }
+        .kpi-title { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
+        .kpi-value { font-size: 20px; font-weight: 700; color: var(--text-main); }
+
+        .section-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+        @media(max-width: 800px) { .section-grid { grid-template-columns: 1fr; } }
+        
+        .card {
+            background: var(--card-bg);
+            border-radius: 14px;
+            padding: 24px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            margin-bottom: 24px;
+        }
+        .card-title {
+            font-size: 16px;
+            font-weight: 700;
+            padding-bottom: 14px;
+            margin-bottom: 16px;
+            border-bottom: 1px solid var(--border-color);
+            color: var(--text-main);
+        }
+
+        .data-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px dashed #f1f5f9;
+            font-size: 14px;
+        }
+        .data-row:last-child { border-bottom: none; }
+        .data-label { color: var(--text-muted); font-weight: 500; }
+        .data-value { font-weight: 600; text-align: right; color: var(--text-main); }
+
+        .search-box {
+            width: 100%;
+            padding: 12px 16px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+            outline: none;
+        }
+        .search-box:focus { border-color: var(--primary-blue); }
+        .table-container { max-height: 480px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+        th { background: #f8fafc; padding: 12px 16px; position: sticky; top: 0; font-weight: 600; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
+        td { padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
+        tr:hover td { background-color: #f8fafc; }
+        .badge-ver { background: #eff6ff; color: #1d4ed8; padding: 3px 8px; border-radius: 4px; font-weight: 600; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Banner Superior com DegradÃª e Logo System Frame -->
+        <div class="header-banner">
+            <div>
+                <h1>Hostname: MTZNSYS46</h1>
+                <p>Gerado em: 09/11/2026 13:12:32 | Usu&aacute;rio Atual: GRANADO\systemframe46 | Unidade: <b>Granado</b></p>
+                <div>
+                    <a href="..\Inventario_SystemFrame.xlsx" class="btn-excel" download>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                        Abrir Planilha Consolidada (Excel)
+                    </a>
+                </div>
+            </div>
+            <div class="header-logo">
+                <svg width="170" height="30" viewBox="0 0 170 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <!-- Barras da Logomarca System Frame -->
+                    <rect x="0" y="6" width="5" height="18" rx="1.5" fill="#FFFFFF"/>
+                    <rect x="8" y="6" width="8" height="18" rx="1.5" fill="#FFFFFF"/>
+                    <rect x="19" y="6" width="3" height="18" rx="1" fill="#FFFFFF" opacity="0.6"/>
+                    <!-- Tipografia System Frame -->
+                    <text x="28" y="21" fill="#FFFFFF" font-family="'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="600" letter-spacing="-0.3px">System Frame</text>
+                </svg>
+            </div>
+        </div>
+
+        <!-- KPIs RÃ¡pidos -->
+        <div class="kpi-grid">
+            <div class="kpi-card blue">
+                <div class="kpi-title">MEM&Oacute;RIA RAM</div>
+                <div class="kpi-value">16 GB (1 slot usado)</div>
+            </div>
+            <div class="kpi-card green">
+                <div class="kpi-title">ARMAZENAMENTO LIVRE</div>
+                <div class="kpi-value">398.17 GB / 475.65 GB</div>
+            </div>
+            <div class="kpi-card orange">
+                <div class="kpi-title">PROCESSADOR (CPU)</div>
+                <div class="kpi-value" style="font-size:16px;" title="13th Gen Intel(R) Core(TM) i5-1335U">13th Gen Intel(R) Core(TM) i5-1335U</div>
+            </div>
+            <div class="kpi-card purple">
+                <div class="kpi-title">PROGRAMAS INSTALADOS</div>
+                <div class="kpi-value">23 aplicativos</div>
+            </div>
+        </div>
+
+        <!-- IdentificaÃ§Ã£o do SO e BIOS -->
+        <div class="section-grid">
+            <div class="card" style="margin-bottom:0;">
+                <div class="card-title">Identifica&ccedil;&atilde;o do Sistema Operacional</div>
+                <div class="data-row">
+                    <span class="data-label">Nome do Host:</span>
+                    <span class="data-value">MTZNSYS46</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">Sistema Operacional:</span>
+                    <span class="data-value">Microsoft Windows 11 Pro</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">Vers&atilde;o / Build:</span>
+                    <span class="data-value">10.0.26200 (26200)</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">Arquitetura:</span>
+                    <span class="data-value">64 bits</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">Tempo de Atividade (Uptime):</span>
+                    <span class="data-value">17 dias, 19 horas, 35 minutos</span>
+                </div>
+            </div>
+
+            <div class="card" style="margin-bottom:0;">
+                <div class="card-title">Placa-M&atilde;e e BIOS</div>
+                <div class="data-row">
+                    <span class="data-label">Fabricante:</span>
+                    <span class="data-value">Dell Inc.</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">Modelo:</span>
+                    <span class="data-value">Latitude 3440</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">N&uacute;mero de S&eacute;rie (Tag):</span>
+                    <span class="data-value">J19B324</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">Vers&atilde;o da BIOS:</span>
+                    <span class="data-value">1.34.0 (24/08/2026)</span>
+                </div>
+                <div class="data-row">
+                    <span class="data-label">Secure Boot:</span>
+                    <span class="data-value">Indispon&iacute;vel (Legacy BIOS)</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hardware Detalhado -->
+        <div class="card">
+            <div class="card-title">Especifica&ccedil;&otilde;es de Hardware e Conectividade</div>
+            <div class="data-row">
+                <span class="data-label">Processador e N&uacute;cleos:</span>
+                <span class="data-value">13th Gen Intel(R) Core(TM) i5-1335U &bull; 10 F&iacute;sicos / 12 L&oacute;gicos</span>
+            </div>
+            <div class="data-row">
+                <span class="data-label">Frequ&ecirc;ncia da CPU / Clock:</span>
+                <span class="data-value">1,3 GHz</span>
+            </div>
+            <div class="data-row">
+                <span class="data-label">Mem&oacute;ria RAM:</span>
+                <span class="data-value">DDR4 - 3200 MHz</span>
+            </div>
+            <div class="data-row">
+                <span class="data-label">Placas de V&iacute;deo (GPU):</span>
+                <span class="data-value">    <div style='margin-bottom: 8px;'>
+        <strong>Intel(R) UHD Graphics</strong> &bull; VRAM: 2 GB &bull; Resolu&ccedil;&atilde;o: 1920 x 1080 x 4294967296 cores
+    </div></span>
+            </div>
+            <div class="data-row">
+                <span class="data-label">Conex&otilde;es de Rede:</span>
+                <span class="data-value">    <div style='margin-bottom: 8px;'>
+        <strong>Realtek PCIe GbE Family Controller</strong><br>
+        <span style='color:#64748b; font-size:13px;'>IPv4: <b>10.10.9.130</b> | MAC: 4C:D7:17:7A:E4:2C | Gateway: 10.10.10.250</span>
+    </div></span>
+            </div>
+        </div>
+
+        <!-- Tabela de Softwares -->
+        <div class="card">
+            <div class="card-title">Programas e Recursos Instalados (23)</div>
+            <input type="text" id="softwareSearch" class="search-box" placeholder="Pesquisar aplicativo pelo nome, fornecedor ou vers&atilde;o..." onkeyup="filterSoftware()">
+            <div class="table-container">
+                <table id="softwareTable">
+                    <thead>
+                        <tr>
+                            <th>Nome do Aplicativo</th>
+                            <th>Vers&atilde;o</th>
+                            <th>Fornecedor</th>
+                            <th>Data de Instala&ccedil;&atilde;o</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                            <tr>
+        <td style='font-weight: 500;'>7-Zip 26.05 (x64)</td>
+        <td><span class='badge-ver'>26.05</span></td>
+        <td style='color:#64748b;'>Igor Pavlov</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Adobe Acrobat (64-bit)</td>
+        <td><span class='badge-ver'>26.002.22031</span></td>
+        <td style='color:#64748b;'>Adobe</td>
+        <td style='color:#64748b;'>23/10/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Antigravity IDE (User)</td>
+        <td><span class='badge-ver'>2.6.0</span></td>
+        <td style='color:#64748b;'>Google</td>
+        <td style='color:#64748b;'>06/11/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Check Point VPN</td>
+        <td><span class='badge-ver'>98.61.4017</span></td>
+        <td style='color:#64748b;'>Check Point Software Technologies Ltd.</td>
+        <td style='color:#64748b;'>15/10/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>CrowdStrike Windows Sensor</td>
+        <td><span class='badge-ver'>7.40.21309.0</span></td>
+        <td style='color:#64748b;'>CrowdStrike, Inc.</td>
+        <td style='color:#64748b;'>27/10/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Dell SupportAssist</td>
+        <td><span class='badge-ver'>5.2.7.3508</span></td>
+        <td style='color:#64748b;'>Dell Inc.</td>
+        <td style='color:#64748b;'>09/11/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Dell SupportAssist OS Recovery Plugin for Dell Update</td>
+        <td><span class='badge-ver'>5.5.16.3</span></td>
+        <td style='color:#64748b;'>Dell Inc.</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Google Chrome</td>
+        <td><span class='badge-ver'>156.0.8078.80</span></td>
+        <td style='color:#64748b;'>Google LLC</td>
+        <td style='color:#64748b;'>03/11/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Intel(R) Graphics Software &amp; Drivers</td>
+        <td><span class='badge-ver'>1.0.1084.3</span></td>
+        <td style='color:#64748b;'>Intel(R) Corporation</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Lightshot-5.5.0.7</td>
+        <td><span class='badge-ver'>5.5.0.7</span></td>
+        <td style='color:#64748b;'>Skillbrains</td>
+        <td style='color:#64748b;'>16/10/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Logi Options+</td>
+        <td><span class='badge-ver'>2.9.1013853</span></td>
+        <td style='color:#64748b;'>Logitech</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Logi Plugin Service</td>
+        <td><span class='badge-ver'>6.4.2.3414</span></td>
+        <td style='color:#64748b;'>Logitech</td>
+        <td style='color:#64748b;'>19/10/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft 365 - pt-br</td>
+        <td><span class='badge-ver'>16.0.20527.20150</span></td>
+        <td style='color:#64748b;'>Microsoft Corporation</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft Edge</td>
+        <td><span class='badge-ver'>157.0.4341.42</span></td>
+        <td style='color:#64748b;'>Microsoft Corporation</td>
+        <td style='color:#64748b;'>09/11/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft OneDrive</td>
+        <td><span class='badge-ver'>26.198.1011.0006</span></td>
+        <td style='color:#64748b;'>Microsoft Corporation</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft Teams Meeting Add-in for Microsoft Office</td>
+        <td><span class='badge-ver'>1.26.25904</span></td>
+        <td style='color:#64748b;'>Microsoft</td>
+        <td style='color:#64748b;'>19/10/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft Visual C++ v14 Redistributable (x64) - 14.51.36247</td>
+        <td><span class='badge-ver'>14.51.36247.0</span></td>
+        <td style='color:#64748b;'>Microsoft Corporation</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft Visual C++ v14 Redistributable (x86) - 14.51.36247</td>
+        <td><span class='badge-ver'>14.51.36247.0</span></td>
+        <td style='color:#64748b;'>Microsoft Corporation</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft Windows Application Compatibility Fix Database</td>
+        <td><span class='badge-ver'>-</span></td>
+        <td style='color:#64748b;'>-</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft Windows Desktop Runtime - 9.0.22 (x64)</td>
+        <td><span class='badge-ver'>9.0.22.36622</span></td>
+        <td style='color:#64748b;'>Microsoft Corporation</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Microsoft Windows Desktop Runtime 10.0.14 (x64)</td>
+        <td><span class='badge-ver'>10.0.14.50000</span></td>
+        <td style='color:#64748b;'>Microsoft Corporation</td>
+        <td style='color:#64748b;'>30/10/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>Qualys Cloud Security Agent</td>
+        <td><span class='badge-ver'>7.0.0.69</span></td>
+        <td style='color:#64748b;'>Qualys, Inc.</td>
+        <td style='color:#64748b;'>03/11/2026</td>
+    </tr>    <tr>
+        <td style='font-weight: 500;'>TeamViewer</td>
+        <td><span class='badge-ver'>15.83.5</span></td>
+        <td style='color:#64748b;'>TeamViewer</td>
+        <td style='color:#64748b;'>-</td>
+    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function filterSoftware() {
+            var input = document.getElementById("softwareSearch");
+            var filter = input.value.toLowerCase();
+            var rows = document.getElementById("softwareTable").getElementsByTagName("tbody")[0].getElementsByTagName("tr");
+            
+            for (var i = 0; i < rows.length; i++) {
+                var text = rows[i].textContent || rows[i].innerText;
+                if (text.toLowerCase().indexOf(filter) > -1) {
+                    rows[i].style.display = "";
+                } else {
+                    rows[i].style.display = "none";
+                }
+            }
+        }
+    </script>
+</body>
+</html>

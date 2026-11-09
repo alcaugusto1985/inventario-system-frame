@@ -1,0 +1,7 @@
+# Arquivos temporários do Microsoft Office / Excel
+~$*.xlsx
+*.tmp
+
+# Arquivos de log e testes locais
+*.log
+

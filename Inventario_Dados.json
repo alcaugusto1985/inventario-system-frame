@@ -1,0 +1,358 @@
+﻿{
+    "Computadores":  [
+                         {
+                             "Hostname":  "MTZNSYS46",
+                             "Unidade":  "Granado",
+                             "DataHora":  "09/11/2026 13:12:32",
+                             "Usuario":  "GRANADO\\systemframe46",
+                             "Fabricante":  "Dell Inc.",
+                             "Modelo":  "Latitude 3440",
+                             "SerialTag":  "J19B324",
+                             "OSName":  "Microsoft Windows 11 Pro",
+                             "OSBuild":  "10.0.26200 (26200)",
+                             "OSArch":  "64 bits",
+                             "SecureBoot":  "Indisponivel (Legacy BIOS)",
+                             "BiosVersion":  "1.34.0 (24/08/2026)",
+                             "CPU":  "13th Gen Intel(R) Core(TM) i5-1335U",
+                             "CPUCores":  "10 Fisicos / 12 Logicos",
+                             "CPUClock":  "1,3 GHz",
+                             "RAMTotal":  "16 GB",
+                             "RAMSlots":  "1 slot(s)",
+                             "RAMSpeed":  "DDR4 - 3200 MHz",
+                             "DiscoTotal":  "475.65 GB",
+                             "DiscoLivre":  "398.17 GB",
+                             "DiscoPctLivre":  "83,7%",
+                             "GPU":  "Intel(R) UHD Graphics (2 GB â€¢ ResoluÃ§Ã£o: 1920 x 1080 x 4294967296 cores)",
+                             "RedeIPv4":  "10.10.9.130",
+                             "RedeMAC":  "4C:D7:17:7A:E4:2C",
+                             "QtdSoftwares":  23,
+                             "Uptime":  "17 dias, 19 horas, 35 minutos"
+                         }
+                     ],
+    "Historico":  [
+                      {
+                          "Id":  1,
+                          "DataHora":  "06/11/2026 13:29:56",
+                          "Hostname":  "MTZNSYS46",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows 11 Pro",
+                          "CPU":  "13th Gen Intel(R) Core(TM) i5-1335U",
+                          "RAMTotal":  "16 GB",
+                          "DiscoResumo":  "397,39 GB / 475,65 GB (83,5% livre)",
+                          "RedeIPv4":  "10.10.10.104",
+                          "QtdSoftwares":  23
+                      },
+                      {
+                          "Id":  2,
+                          "DataHora":  "06/11/2026 13:49:15",
+                          "Hostname":  "MTZNSYS46",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows",
+                          "CPU":  "-",
+                          "RAMTotal":  "0 GB",
+                          "DiscoResumo":  "0 GB / 0 GB (- livre)",
+                          "RedeIPv4":  "-",
+                          "QtdSoftwares":  16
+                      },
+                      {
+                          "Id":  3,
+                          "DataHora":  "06/11/2026 13:55:52",
+                          "Hostname":  "MTZNSYS46",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows 11 Pro",
+                          "CPU":  "13th Gen Intel(R) Core(TM) i5-1335U",
+                          "RAMTotal":  "16 GB",
+                          "DiscoResumo":  "397.3 GB / 475.65 GB (83,5% livre)",
+                          "RedeIPv4":  "10.10.10.104",
+                          "QtdSoftwares":  23
+                      },
+                      {
+                          "Id":  4,
+                          "DataHora":  "06/11/2026 14:05:06",
+                          "Hostname":  "MTZNSYS46",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows",
+                          "CPU":  "-",
+                          "RAMTotal":  "0 GB",
+                          "DiscoResumo":  "0 GB / 0 GB (- livre)",
+                          "RedeIPv4":  "-",
+                          "QtdSoftwares":  16
+                      },
+                      {
+                          "Id":  5,
+                          "DataHora":  "06/11/2026 14:08:02",
+                          "Hostname":  "MTZNSYS46",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows 11 Pro",
+                          "CPU":  "13th Gen Intel(R) Core(TM) i5-1335U",
+                          "RAMTotal":  "16 GB",
+                          "DiscoResumo":  "397.61 GB / 475.65 GB (83,6% livre)",
+                          "RedeIPv4":  "10.10.10.104",
+                          "QtdSoftwares":  23
+                      },
+                      {
+                          "Id":  6,
+                          "DataHora":  "09/11/2026 12:50:11",
+                          "Hostname":  "MTZNSYS46",
+                          "Unidade":  "Granado",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows",
+                          "CPU":  "-",
+                          "RAMTotal":  "0 GB",
+                          "DiscoResumo":  "0 GB / 0 GB (- livre)",
+                          "RedeIPv4":  "-",
+                          "QtdSoftwares":  16
+                      },
+                      {
+                          "Id":  7,
+                          "DataHora":  "09/11/2026 12:54:43",
+                          "Hostname":  "MTZNSYS46",
+                          "Unidade":  "Granado",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows 11 Pro",
+                          "CPU":  "13th Gen Intel(R) Core(TM) i5-1335U",
+                          "RAMTotal":  "16 GB",
+                          "DiscoResumo":  "398.17 GB / 475.65 GB (83,7% livre)",
+                          "RedeIPv4":  "10.10.9.130",
+                          "QtdSoftwares":  23
+                      },
+                      {
+                          "Id":  8,
+                          "DataHora":  "09/11/2026 13:03:14",
+                          "Hostname":  "MTZNSYS46",
+                          "Unidade":  "Granado",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows",
+                          "CPU":  "-",
+                          "RAMTotal":  "0 GB",
+                          "DiscoResumo":  "0 GB / 0 GB (- livre)",
+                          "RedeIPv4":  "-",
+                          "QtdSoftwares":  16
+                      },
+                      {
+                          "Id":  9,
+                          "DataHora":  "09/11/2026 13:06:04",
+                          "Hostname":  "MTZNSYS46",
+                          "Unidade":  "Granado",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows",
+                          "CPU":  "-",
+                          "RAMTotal":  "0 GB",
+                          "DiscoResumo":  "0 GB / 0 GB (- livre)",
+                          "RedeIPv4":  "-",
+                          "QtdSoftwares":  16
+                      },
+                      {
+                          "Id":  10,
+                          "DataHora":  "09/11/2026 13:08:54",
+                          "Hostname":  "MTZNSYS46",
+                          "Unidade":  "Granado",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows 11 Pro",
+                          "CPU":  "13th Gen Intel(R) Core(TM) i5-1335U",
+                          "RAMTotal":  "16 GB",
+                          "DiscoResumo":  "398.17 GB / 475.65 GB (83,7% livre)",
+                          "RedeIPv4":  "10.10.9.130",
+                          "QtdSoftwares":  16
+                      },
+                      {
+                          "Id":  11,
+                          "DataHora":  "09/11/2026 13:12:32",
+                          "Hostname":  "MTZNSYS46",
+                          "Unidade":  "Granado",
+                          "Usuario":  "GRANADO\\systemframe46",
+                          "OSName":  "Microsoft Windows 11 Pro",
+                          "CPU":  "13th Gen Intel(R) Core(TM) i5-1335U",
+                          "RAMTotal":  "16 GB",
+                          "DiscoResumo":  "398.17 GB / 475.65 GB (83,7% livre)",
+                          "RedeIPv4":  "10.10.9.130",
+                          "QtdSoftwares":  23
+                      }
+                  ],
+    "Softwares":  [
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "7-Zip 26.05 (x64)",
+                          "DisplayVersion":  "26.05",
+                          "Publisher":  "Igor Pavlov",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Adobe Acrobat (64-bit)",
+                          "DisplayVersion":  "26.002.22031",
+                          "Publisher":  "Adobe",
+                          "InstallDate":  "23/10/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Antigravity IDE (User)",
+                          "DisplayVersion":  "2.6.0",
+                          "Publisher":  "Google",
+                          "InstallDate":  "06/11/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Check Point VPN",
+                          "DisplayVersion":  "98.61.4017",
+                          "Publisher":  "Check Point Software Technologies Ltd.",
+                          "InstallDate":  "15/10/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "CrowdStrike Windows Sensor",
+                          "DisplayVersion":  "7.40.21309.0",
+                          "Publisher":  "CrowdStrike, Inc.",
+                          "InstallDate":  "27/10/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Dell SupportAssist",
+                          "DisplayVersion":  "5.2.7.3508",
+                          "Publisher":  "Dell Inc.",
+                          "InstallDate":  "09/11/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Dell SupportAssist OS Recovery Plugin for Dell Update",
+                          "DisplayVersion":  "5.5.16.3",
+                          "Publisher":  "Dell Inc.",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Google Chrome",
+                          "DisplayVersion":  "156.0.8078.80",
+                          "Publisher":  "Google LLC",
+                          "InstallDate":  "03/11/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Intel(R) Graphics Software \u0026 Drivers",
+                          "DisplayVersion":  "1.0.1084.3",
+                          "Publisher":  "Intel(R) Corporation",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Lightshot-5.5.0.7",
+                          "DisplayVersion":  "5.5.0.7",
+                          "Publisher":  "Skillbrains",
+                          "InstallDate":  "16/10/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Logi Options+",
+                          "DisplayVersion":  "2.9.1013853",
+                          "Publisher":  "Logitech",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Logi Plugin Service",
+                          "DisplayVersion":  "6.4.2.3414",
+                          "Publisher":  "Logitech",
+                          "InstallDate":  "19/10/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft 365 - pt-br",
+                          "DisplayVersion":  "16.0.20527.20150",
+                          "Publisher":  "Microsoft Corporation",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft Edge",
+                          "DisplayVersion":  "157.0.4341.42",
+                          "Publisher":  "Microsoft Corporation",
+                          "InstallDate":  "09/11/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft OneDrive",
+                          "DisplayVersion":  "26.198.1011.0006",
+                          "Publisher":  "Microsoft Corporation",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft Teams Meeting Add-in for Microsoft Office",
+                          "DisplayVersion":  "1.26.25904",
+                          "Publisher":  "Microsoft",
+                          "InstallDate":  "19/10/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft Visual C++ v14 Redistributable (x64) - 14.51.36247",
+                          "DisplayVersion":  "14.51.36247.0",
+                          "Publisher":  "Microsoft Corporation",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft Visual C++ v14 Redistributable (x86) - 14.51.36247",
+                          "DisplayVersion":  "14.51.36247.0",
+                          "Publisher":  "Microsoft Corporation",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft Windows Application Compatibility Fix Database",
+                          "DisplayVersion":  "-",
+                          "Publisher":  "-",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft Windows Desktop Runtime - 9.0.22 (x64)",
+                          "DisplayVersion":  "9.0.22.36622",
+                          "Publisher":  "Microsoft Corporation",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Microsoft Windows Desktop Runtime 10.0.14 (x64)",
+                          "DisplayVersion":  "10.0.14.50000",
+                          "Publisher":  "Microsoft Corporation",
+                          "InstallDate":  "30/10/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "Qualys Cloud Security Agent",
+                          "DisplayVersion":  "7.0.0.69",
+                          "Publisher":  "Qualys, Inc.",
+                          "InstallDate":  "03/11/2026",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      },
+                      {
+                          "Hostname":  "MTZNSYS46",
+                          "DisplayName":  "TeamViewer",
+                          "DisplayVersion":  "15.83.5",
+                          "Publisher":  "TeamViewer",
+                          "InstallDate":  "-",
+                          "DataColeta":  "09/11/2026 13:12:32"
+                      }
+                  ]
+}
