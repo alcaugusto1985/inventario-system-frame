@@ -10,6 +10,336 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 Write-Host "Coletando informacoes do sistema... Aguarde..." -ForegroundColor Cyan
 
 # -------------------------------------------------------------
+# 0. UTILITÁRIOS: CHAVE ÚNICA, ROTEAMENTO, LICENÇAS, AUDITORIA
+# -------------------------------------------------------------
+# Chave única da máquina: Hostname normalizado (maiúsculas) com
+# fallback para SerialNumber ou UUID quando aplicável.
+function Normalize-Hostname {
+    param([string]$Hostname)
+    if ([string]::IsNullOrWhiteSpace($Hostname)) { return "" }
+    return $Hostname.Trim().ToUpperInvariant()
+}
+
+function Get-MachineKey {
+    param([string]$Hostname, [string]$SerialNumber, [string]$UUID)
+    $normHost = Normalize-Hostname $Hostname
+    if ($normHost) { return "HOSTNAME:$normHost" }
+    if (-not [string]::IsNullOrWhiteSpace($SerialNumber) -and $SerialNumber -ne "-") {
+        return "SERIAL:$($SerialNumber.Trim())"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($UUID)) { return "UUID:$($UUID.Trim())" }
+    return $null
+}
+
+function Get-MachineKeyCandidates {
+    param($ComputerRecord)
+    if (-not $ComputerRecord) { return @() }
+    $keys = @()
+    foreach ($p in @("Hostname", "SerialTag", "UUID")) {
+        $prop = $ComputerRecord.PSObject.Properties[$p]
+        if ($prop -and $prop.Value) {
+            $prefix = if ($p -eq "Hostname") { "HOSTNAME" } elseif ($p -eq "UUID") { "UUID" } else { "SERIAL" }
+            $keys += "$prefix`:$(Normalize-Hostname $prop.Value)"
+        }
+    }
+    return $keys | Where-Object { $_ } | Select-Object -Unique
+}
+
+function Get-ComputerByKey {
+    param([string[]]$Keys, [array]$Computadores)
+    foreach ($key in $Keys) {
+        if ([string]::IsNullOrWhiteSpace($key)) { continue }
+        foreach ($c in $Computadores) {
+            if ($c -and (Get-MachineKeyCandidates $c | Where-Object { $_ -eq $key })) {
+                return $c
+            }
+        }
+    }
+    return $null
+}
+
+function Get-PropValue {
+    param($Object, [string]$Name)
+    if ($Object -and $Object.PSObject.Properties[$Name]) { return $Object.PSObject.Properties[$Name].Value }
+    return $null
+}
+
+# Roteamento determinístico (insensível a maiúsculas/minúsculas e espaços extra)
+$PrefixMap = @(
+    @{ Prefixo = "MTZN"; Tab = "Granado" }
+    @{ Prefixo = "TC";   Tab = "The Controller" }
+    @{ Prefixo = "VCT";  Tab = "Ventura" }
+    @{ Prefixo = "CPC";  Tab = "Passeio" }
+)
+$AbaExcecoesNaoClassificados = "Excecoes Nao Classificados"
+
+function Get-RouteByHostname {
+    param([string]$Hostname)
+    if ([string]::IsNullOrWhiteSpace($Hostname)) { return $null }
+    $normalized = [regex]::Replace($Hostname.Trim(), "\s+", "")
+    if ([string]::IsNullOrEmpty($normalized)) { return $null }
+    $upper = $normalized.ToUpperInvariant()
+    foreach ($entry in $PrefixMap) {
+        if ($upper.StartsWith($entry.Prefixo)) { return $entry }
+    }
+    return $null
+}
+
+# Mapeamento de tipos de licença conhecidos (registro, CIM e metadados de software)
+function Get-LicenseTypeValue {
+    param([string]$Raw)
+    if ([string]::IsNullOrWhiteSpace($Raw)) { return "Nao identificado" }
+    $v = $Raw.Trim()
+    switch -Regex ($v.ToUpperInvariant()) {
+        '^(OEM|ORIGINAL EQUIPMENT|ORIGINAL EQUIPMENT MACHINE|PRE-INSTALLED|PREALIMENTADO|PREINSTALADO|FABRICANTE)$' { return "OEM" }
+        '^RETAIL$' { return "Retail" }
+        '^(VOLUME\/MAK|VOLUME-MAK|VOLUME MAK|MAK)$' { return "MAK" }
+        '^(VOLUME\/KMS|VOLUME-KMS|VOLUME KMS|KMS)$' { return "KMS" }
+        '^VOLUME$' { return "Volume" }
+        '^TRIAL$' { return "Trial" }
+        '^(EVALUATION|EVAL)$' { return "Evaluation" }
+        '^FREE$' { return "Free" }
+        '^OPEN ?SOURCE$' { return "OpenSource" }
+        '^(SUBSCRIPTION|ASSINATURA|M365|MICROSOFT 365|OFFICE 365)$' { return "Subscription" }
+        default { return "Nao identificado" }
+    }
+}
+
+function Get-RegDWord {
+    param([string[]]$Paths, [string]$ValueName)
+    foreach ($p in $Paths) {
+        try {
+            $k = Get-ItemProperty -LiteralPath $p -ErrorAction SilentlyContinue
+            if ($k -and $k.PSObject.Properties[$ValueName]) { return $k.PSObject.Properties[$ValueName].Value }
+        } catch { }
+    }
+    foreach ($p in $Paths) {
+        try {
+            if (Test-Path -LiteralPath $p) {
+                $k = Get-ItemProperty -LiteralPath $p -ErrorAction SilentlyContinue
+                if ($k) { return ($k.PSObject.Properties | Where-Object { $_.TypeNameOfValue -match '^Int|^UInt|^Decimal|^Byte' } | Select-Object -First 1).Value }
+            }
+        } catch { }
+    }
+    return $null
+}
+
+# Coleta do tipo de licença do SISTEMA (Windows). Fonte principal: CIM SoftwareLicensingProduct;
+# fallback: CIM SoftwareLicensingService; fallback: registro NT\CurrentVersion.
+function Get-SystemLicense {
+    param()
+    $result = [ordered]@{ Tipo = $null; Descricao = $null }
+
+    try {
+        $slp = Get-CimInstance -Namespace "root\cimv2\SoftwareLicensingService" -ClassName "SoftwareLicensingProduct" -ErrorAction SilentlyContinue `
+            | Where-Object { $_.Name -match "Windows" } `
+            | Select-Object -First 1
+        if (-not $slp) {
+            $slp = Get-CimInstance -Namespace "root\cimv2\SoftwareLicensingService" -ClassName "SoftwareLicensingProduct" -ErrorAction SilentlyContinue | Select-Object -First 1
+        }
+        if ($slp) {
+            if (-not $result.Descricao) { $result.Descricao = Get-PropValue $slp "Description" }
+            $result.Tipo = Get-LicenseTypeValue -Raw (Get-PropValue $slp "ProductKeyType")
+            if ([string]::IsNullOrWhiteSpace($result.Tipo) -and (Get-PropValue $slp "EvaluationEnd")) { $result.Tipo = "Evaluation" }
+        }
+    } catch { }
+
+    try {
+        $sls = Get-CimInstance -Namespace "root\cimv2\SoftwareLicensingService" -ClassName "SoftwareLicensingService" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($sls -and [string]::IsNullOrWhiteSpace($result.Tipo)) {
+            $result.Tipo = Get-LicenseTypeValue -Raw (Get-PropValue $sls "ProductKeyType")
+        }
+    } catch { }
+
+    try {
+        $cvPaths = @("HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion")
+        $cv = Get-ItemProperty -LiteralPath $cvPaths[0] -ErrorAction SilentlyContinue
+        if (-not $cv) { $cv = Get-ItemProperty -LiteralPath $cvPaths[1] -ErrorAction SilentlyContinue }
+        if ($cv) {
+            if (-not $result.Descricao) { $result.Descricao = Get-PropValue $cv "ProductName" }
+            if ([string]::IsNullOrWhiteSpace($result.Tipo)) {
+                $pkt = Get-PropValue $cv "ProductKeyType"
+                if ($pkt -match "^\d+$") {
+                    $result.Tipo = switch ([int]$pkt) {
+                        0 { "Nao identificado" }   # Embedded/Device — identificação não publicada
+                        1 { "Retail" }
+                        2 { "OEM" }
+                        3 { "OEM" }                 # Variação OEM (Win 8/10)
+                        4 { "MAK" }
+                        5 { "KMS" }
+                        default { "Nao identificado" }
+                    }
+                }
+            }
+            if ([string]::IsNullOrWhiteSpace($result.Tipo)) {
+                $result.Tipo = Get-LicenseTypeValue -Raw (Get-PropValue $cv "LicenseFamily")
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($result.Tipo)) {
+            $lt = Get-RegDWord -Paths $cvPaths -ValueName "LicenseType"
+            if ($lt -ge 0) {
+                $result.Tipo = switch ([int]$lt) {
+                    1 { "Volume MAK" }
+                    2 { "Volume KMS" }
+                    3 { "OEM" }
+                    4 { "Retail" }
+                    5 { "System Builder" }
+                    6 { "Evaluation" }
+                    default { "Nao identificado" }
+                }
+            }
+        }
+    } catch { }
+
+    $result.Tipo = if ($result.Tipo) { $result.Tipo } else { "Nao identificado" }
+    $result.Descricao = if ($result.Descricao) { $result.Descricao } else { "Nao identificado" }
+    return $result
+}
+
+# Coleta de licenças de software (melhor esforço via CIM SoftwareLicensingProduct).
+function Get-SoftwareLicenses {
+    param()
+    $licenses = @()
+    try {
+        $products = Get-CimInstance -Namespace "root\cimv2\SoftwareLicensingService" -ClassName "SoftwareLicensingProduct" -ErrorAction SilentlyContinue
+        foreach ($p in $products) {
+            if (-not $p) { continue }
+            $name = Get-PropValue $p "Name"
+            if ([string]::IsNullOrWhiteSpace($name)) { continue }
+            $licenses += [ordered]@{
+                Name      = $name.Trim()
+                Tipo      = Get-LicenseTypeValue -Raw (Get-PropValue $p "ProductKeyType")
+                Descricao = (Get-PropValue $p "Description")
+            }
+        }
+    } catch { }
+    return ($licenses | Sort-Object Name -Unique)
+}
+
+# Auditoria de execuções (arquivo Inventario_Auditoria.json, gravação atômica)
+$AuditFileName = "Inventario_Auditoria.json"
+
+function Add-AuditStep {
+    param($Audit, [string]$Etapa, [string]$Status, [string]$Detalhe)
+    $Audit["Acoes"] = @($Audit["Acoes"]) + @([ordered]@{ Etapa = $Etapa; Status = $Status; Detalhe = $Detalhe })
+}
+function Add-AuditWarning {
+    param($Audit, [string]$Mensagem)
+    $Audit["Avisos"] = @($Audit["Avisos"]) + @($Mensagem)
+}
+function Add-AuditError {
+    param($Audit, [string]$Mensagem)
+    $Audit["Erros"] = @($Audit["Erros"]) + @($Mensagem)
+}
+
+function Save-AuditLog {
+    param([string]$AuditFilePath, $Execution)
+    $existing = $null
+    if (Test-Path -LiteralPath $AuditFilePath) {
+        try { $existing = Get-Content -LiteralPath $AuditFilePath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $existing = $null }
+    }
+    $root = if ($existing) { $existing } else { [ordered]@{ VersaoEsquema = 1 } }
+    if ($root.PSObject.Properties["Execucoes"]) {
+        $root.Execucoes = @($root.Execucoes) + @($Execution)
+    } else {
+        $root["Execucoes"] = @($Execution)
+    }
+    Save-JsonAtomic -FilePath $AuditFilePath -Json ($root | ConvertTo-Json -Depth 6)
+}
+
+function Test-MandatoryFields {
+    param([PSCustomObject]$Comp)
+    $erros = @()
+    $hn = Get-PropValue $Comp "Hostname"
+    if ([string]::IsNullOrWhiteSpace($hn)) {
+        $erros += "Hostname ausente ou vazio"
+    }
+    foreach ($f in @("Fabricante", "Modelo", "OSName")) {
+        $v = Get-PropValue $Comp $f
+        if ([string]::IsNullOrWhiteSpace($v) -or $v -eq "-") {
+            $erros += "Campo critico ausente: $f"
+        }
+    }
+    return $erros
+}
+
+# Gravação atômica: escreve em arquivo temporário e renomeia (evita corrupção em caso de erro)
+function Save-JsonAtomic {
+    param(
+        [string]$FilePath,
+        [string]$Json,
+        [int]$MaxRetries = 6,
+        [int]$RetryDelayMs = 500
+    )
+    if ([string]::IsNullOrWhiteSpace($FilePath)) { return $false }
+    $dir = Split-Path -Path $FilePath -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $tempPath = "$FilePath.tmp_$([System.IO.Path]::GetRandomFileName())"
+    $backup = $null
+    try {
+        [System.IO.File]::WriteAllText($tempPath, $Json, [System.Text.Encoding]::UTF8)
+        $attempt = 0
+        while ($attempt -lt $MaxRetries) {
+            $attempt++
+            try {
+                if (Test-Path -LiteralPath $FilePath) {
+                    $backup = "$FilePath.antigo_$([System.IO.Path]::GetRandomFileName())"
+                    Rename-Item -LiteralPath $FilePath -NewName $backup -ErrorAction Stop
+                    Rename-Item -LiteralPath $tempPath -NewName $FilePath -ErrorAction Stop
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+                } else {
+                    Rename-Item -LiteralPath $tempPath -NewName $FilePath -ErrorAction Stop
+                }
+                return $true
+            } catch {
+                if ($backup -and -not (Test-Path -LiteralPath $FilePath)) {
+                    try { Rename-Item -LiteralPath $backup -NewName $FilePath -Force -ErrorAction SilentlyContinue } catch { }
+                    $backup = $null
+                }
+                if ($attempt -ge $MaxRetries) {
+                    Write-Host "[AVISO] Falha ao gravar $FilePath de forma atomica: $($_.Exception.Message.Split([char]10)[0])" -ForegroundColor Yellow
+                    return $false
+                }
+                Start-Sleep -Milliseconds $RetryDelayMs
+            }
+        }
+        return $false
+    } finally {
+        if (Test-Path -LiteralPath $tempPath) { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+# Detecta se o arquivo está bloqueado (aberto por outro processo, ex.: Excel)
+function Test-FileShareAvailable {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path)) { return $true }
+    try {
+        $fs = [System.IO.File]::OpenRead($Path)
+        $fs.Close()
+        return $true
+    } catch { return $false }
+}
+
+function Get-ExcelSheetNames {
+    param([string]$FilePath)
+    if (-not (Test-Path -LiteralPath $FilePath)) { return @() }
+    try {
+        $zf = [System.IO.Compression.ZipFile]::OpenRead($FilePath)
+        $entry = $zf.Entries | Where-Object { $_.FullName -like "*workbook.xml" } | Select-Object -First 1
+        if (-not $entry) { return @() }
+        $reader = New-Object System.IO.StreamReader($entry.Open())
+        $xml = New-Object System.Xml.XmlDocument; $xml.Load($reader); $reader.Close()
+        $ns = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
+        $ns.AddNamespace("m", "http://schemas.openxmlformats.org/spreadsheetml/2006/main")
+        return ($xml.SelectNodes("//m:sheet", $ns) | ForEach-Object { $_.GetAttribute("name") } | Where-Object { $_ } | Select-Object -Unique)
+    } catch {
+        return @()
+    } finally {
+        if ($zf) { $zf.Dispose() }
+    }
+}
+
+# -------------------------------------------------------------
 # 1. COLETA DE DADOS DO SISTEMA
 # -------------------------------------------------------------
 $HostName    = $env:COMPUTERNAME
@@ -36,6 +366,8 @@ $Modelo     = if ($CS.Model) { $CS.Model } else { "-" }
 
 $BIOS = Get-CimInstance -ClassName Win32_BIOS
 $SerialTag    = if ($BIOS.SerialNumber) { $BIOS.SerialNumber } else { "-" }
+$CSProd = Get-CimInstance -ClassName Win32_ComputerSystemProduct -ErrorAction SilentlyContinue
+$UUID     = if ($CSProd -and $CSProd.PSObject.Properties["UUID"]) { $CSProd.UUID } else { $null }
 $BiosVersion  = if ($BIOS.SMBIOSBIOSVersion) { $BIOS.SMBIOSBIOSVersion } else { "-" }
 $BiosDate     = if ($BIOS.ReleaseDate) { ([datetime]$BIOS.ReleaseDate).ToString("dd/MM/yyyy") } else { "N/A" }
 $BiosCompleto = if ($BiosDate -ne "N/A") { "$BiosVersion ($BiosDate)" } else { $BiosVersion }
@@ -173,6 +505,23 @@ $NetIPv4Clean = if ($NetIPv4List.Count -gt 0) { $NetIPv4List -join ", " } else {
 $NetMACClean  = if ($NetMACList.Count -gt 0) { $NetMACList -join ", " } else { "-" }
 
 # -------------------------------------------------------------
+# 1b. CHAVE ÚNICA DO EQUIPAMENTO + LICENÇAS DE SOFTWARE
+# -------------------------------------------------------------
+# Chave única: Hostname normalizado (maiúsculas), fallback SerialNumber/UUID.
+# Usada para UPSERT (atualizar ou sobrescrever registro existente da máquina).
+$MachineKey = Get-MachineKey -Hostname $HostName -SerialNumber $SerialTag -UUID $UUID
+$MachineKeyCandidates = @(@($MachineKey) | Where-Object { $_ } | Select-Object -Unique)
+
+# Tipo de licença do Sistema e de softwares (melhor esforço nativo: CIM + registro)
+$LicencaSistema = Get-SystemLicense
+$LicencaSistemaTipo      = $LicencaSistema.Tipo
+$LicencaSistemaDescricao = $LicencaSistema.Descricao
+$LicencaSoftwareList     = @(Get-SoftwareLicenses)
+$LicencaSoftwareResumo   = if ($LicencaSoftwareList.Count -gt 0) {
+    ($LicencaSoftwareList | ForEach-Object { "$($_.Name) ($($_.Tipo))" } | Select-Object -Unique | Select-Object -First 12) -join "; "
+} else { "Nao identificado" }
+
+# -------------------------------------------------------------
 # 2. FILTRAGEM DE SOFTWARES (PROGRAMAS E RECURSOS)
 # -------------------------------------------------------------
 $SoftwareKeys = @(
@@ -228,6 +577,7 @@ foreach ($app in $InstalledApps) {
 
     $SoftwareCleanRecords += [PSCustomObject]@{
         Hostname       = $HostName
+        MachineKey     = $MachineKey
         DisplayName    = $app.DisplayName
         DisplayVersion = if ($app.DisplayVersion) { $app.DisplayVersion } else { "-" }
         Publisher      = if ($app.Publisher) { $app.Publisher } else { "-" }
@@ -262,7 +612,8 @@ if (-not $Database) {
 }
 
 # Preservação de dados caso o WMI/CIM não tenha retornado no momento da execução
-$existingComp = $Database.Computadores | Where-Object { $_.Hostname -eq $HostName } | Select-Object -First 1
+# (busca por chave única: Hostname normalizado -> Serial -> UUID)
+$existingComp = Get-ComputerByKey -Keys $MachineKeyCandidates -Computadores $Database.Computadores
 if ($existingComp) {
     if ((-not $Fabricante -or $Fabricante -eq "-") -and $existingComp.Fabricante) { $Fabricante = $existingComp.Fabricante }
     if ((-not $Modelo -or $Modelo -eq "-") -and $existingComp.Modelo) { $Modelo = $existingComp.Modelo }
@@ -311,22 +662,11 @@ if ($existingComp) {
     }
 }
 
-$TargetSubfolder = ""
-$Unidade = "-"
-
-if ($HostName -like "MTZ*") {
-    $TargetSubfolder = "Granado"
-    $Unidade = "Granado"
-} elseif ($HostName -like "VCT*") {
-    $TargetSubfolder = "Ventura"
-    $Unidade = "Ventura"
-} elseif ($HostName -like "CBRECPC*") {
-    $TargetSubfolder = "Passeio"
-    $Unidade = "Passeio"
-} elseif ($HostName -like "TC-*") {
-    $TargetSubfolder = "The Controller"
-    $Unidade = "The Controller"
-}
+# Roteamento determinístico (insensível a maiúsculas/minúsculas e espaços extra):
+# MTZN -> Granado | TC -> The Controller | VCT -> Ventura | CPC -> Passeio
+$Route = Get-RouteByHostname $HostName
+$TargetSubfolder = if ($Route) { $Route.Tab } else { "" }
+$Unidade = if ($Route) { $Route.Tab } else { $AbaExcecoesNaoClassificados }
 
 $ExcelRelativePath = if ($TargetSubfolder) { "..\Inventario_SystemFrame.xlsx" } else { "Inventario_SystemFrame.xlsx" }
 
@@ -792,9 +1132,15 @@ function Save-SystemFrameExcel {
         [string]$FilePath,
         [array]$Computadores,
         [array]$Historico,
-        [array]$Softwares
+        [array]$Softwares,
+        [array]$ExpectedSheets,          # nomes das abas em ordem determinística
+        $SheetsData,                     # abas de clientes: nome -> linhas (hashtable)
+        [array]$ExcessRows,              # linhas da aba de exceções (não classificados)
+        $Audit                           # auditoria da execução corrente (hashtable/ordered)
     )
 
+    # Aba determinística para equipamentos sem prefixo reconhecido (MTZN/TC/VCT/CPC)
+    # (todas as abas do workbook garantem existência de Granado, The Controller, Passeio, Ventura)
     $tempFolder = Join-Path ([System.IO.Path]::GetTempPath()) ("systemframe_xlsx_" + [System.Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
     New-Item -ItemType Directory -Path "$tempFolder\_rels" -Force | Out-Null
@@ -802,18 +1148,46 @@ function Save-SystemFrameExcel {
     New-Item -ItemType Directory -Path "$tempFolder\xl\_rels" -Force | Out-Null
     New-Item -ItemType Directory -Path "$tempFolder\xl\worksheets" -Force | Out-Null
 
-    $contentTypes = @'
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-</Types>
-'@
+    # Colunas das abas de clientes (System Frame)
+    $ClientSheetColumns = @(
+        @{ Name = "Hostname"; Prop = "Hostname"; Width = 18; Align = "BoldC" },
+        @{ Name = "Unidade"; Prop = "Unidade"; Width = 16; Align = "BoldC" },
+        @{ Name = "Data / Hora Coleta"; Prop = "DataHora"; Width = 22; Align = "C" },
+        @{ Name = "Fabricante"; Prop = "Fabricante"; Width = 20; Align = "L" },
+        @{ Name = "Modelo"; Prop = "Modelo"; Width = 26; Align = "L" },
+        @{ Name = "Numero de Serie (Tag)"; Prop = "SerialTag"; Width = 24; Align = "BoldC" },
+        @{ Name = "Sistema Operacional"; Prop = "OSName"; Width = 30; Align = "L" },
+        @{ Name = "Arquitetura"; Prop = "OSArch"; Width = 14; Align = "C" },
+        @{ Name = "CPU"; Prop = "CPU"; Width = 36; Align = "L" },
+        @{ Name = "RAM Total"; Prop = "RAMTotal"; Width = 16; Align = "R" },
+        @{ Name = "Uptime"; Prop = "Uptime"; Width = 28; Align = "L" },
+        @{ Name = "Qtd. Softwares"; Prop = "QtdSoftwares"; Width = 16; Align = "Badge" },
+        @{ Name = "Licenca do Sistema"; Prop = "LicencaSistemaTipo"; Width = 22; Align = "L" }
+    )
+    $ExcessSheetCols = @(
+        @{ Name = "Hostname"; Prop = "Hostname"; Width = 20; Align = "BoldC" },
+        @{ Name = "Data / Hora Coleta"; Prop = "DataHora"; Width = 22; Align = "C" },
+        @{ Name = "Motivo (Nao Classificado)"; Prop = "Motivo"; Width = 40; Align = "L" }
+    )
+    $SheetTitles = @{
+        "Inventario Geral" = @{ Title = "SYSTEM FRAME  |  INVENTARIO DE EQUIPAMENTOS E HARDWARE"; Sub = "Base de dados consolidada e atualizada automaticamente a cada execucao | Estacoes ativas" }
+        "Historico de Coletas" = @{ Title = "SYSTEM FRAME  |  HISTORICO DE EXECUCOES DO INVENTARIO"; Sub = "Registro cronologico de todas as coletas realizadas nas estacoes de trabalho" }
+        "Programas Instalados" = @{ Title = "SYSTEM FRAME  |  INVENTARIO DE SOFTWARES INSTALADOS"; Sub = "Relacao completa de softwares e aplicativos detectados nos equipamentos da rede" }
+        $AbaExcecoesNaoClassificados = @{ Title = "SYSTEM FRAME  |  EXCETOS - EQUIPAMENTOS NAO CLASSIFICADOS"; Sub = "Hostnames sem prefixo MTZN/TC/VCT/CPC reconhecido pelo roteamento deterministico" }
+    }
+
+    # [Content_Types].xml gerado a partir da lista de abas (sem duplicatas)
+    $contentTypesParts = @(
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>',
+        '<Default Extension="xml" ContentType="application/xml"/>',
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+    )
+    $sheetOverrideParts = @()
+    for ($i = 0; $i -lt $ExpectedSheets.Count; $i++) {
+        $sheetOverrideParts += "<Override PartName=`"/xl/worksheets/sheet$(($i+1)).xml`" ContentType=`"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml`"/>"
+    }
+    $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + ($contentTypesParts + $sheetOverrideParts -join '') + '</Types>'
     [System.IO.File]::WriteAllText("$tempFolder\[Content_Types].xml", $contentTypes, [System.Text.Encoding]::UTF8)
 
     $dotRels = @'
@@ -824,30 +1198,21 @@ function Save-SystemFrameExcel {
 '@
     [System.IO.File]::WriteAllText("$tempFolder\_rels\.rels", $dotRels, [System.Text.Encoding]::UTF8)
 
-    $wbRels = @'
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
-  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
-  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>
-'@
+    # workbook.xml.rels: relações das abas (rId1..rIdN) + estilo
+    $wbRelParts = @()
+    for ($i = 0; $i -lt $ExpectedSheets.Count; $i++) {
+        $wbRelParts += "<Relationship Id=""rId$(($i+1))"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"" Target=""worksheets/sheet$(($i+1)).xml""/>"
+    }
+    $wbRelParts += "<Relationship Id=""rId$(($ExpectedSheets.Count+1))"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"" Target=""styles.xml""/>"
+    $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ($wbRelParts -join '') + '</Relationships>'
     [System.IO.File]::WriteAllText("$tempFolder\xl\_rels\workbook.xml.rels", $wbRels, [System.Text.Encoding]::UTF8)
 
-    $wbXml = @'
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <bookViews>
-    <workbookView xWindow="0" yWindow="0" windowWidth="25600" windowHeight="14400"/>
-  </bookViews>
-  <sheets>
-    <sheet name="Inventario Geral" sheetId="1" r:id="rId1"/>
-    <sheet name="Historico de Coletas" sheetId="2" r:id="rId2"/>
-    <sheet name="Programas Instalados" sheetId="3" r:id="rId3"/>
-  </sheets>
-</workbook>
-'@
+    # workbook.xml: sheets geradas a partir da lista (ordem determinística)
+    $sheetEntriesXml = @()
+    for ($i = 0; $i -lt $ExpectedSheets.Count; $i++) {
+        $sheetEntriesXml += "<sheet name=""$([System.Net.WebUtility]::HtmlEncode($ExpectedSheets[$i]))"" sheetId=""$(($i+1))"" r:id=""rId$(($i+1))""/>"
+    }
+    $wbXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="25600" windowHeight="14400"/></bookViews><sheets>' + ($sheetEntriesXml -join "`n") + '</sheets></workbook>'
     [System.IO.File]::WriteAllText("$tempFolder\xl\workbook.xml", $wbXml, [System.Text.Encoding]::UTF8)
 
     $stylesXml = @'
@@ -924,7 +1289,7 @@ function Save-SystemFrameExcel {
 '@
     [System.IO.File]::WriteAllText("$tempFolder\xl\styles.xml", $stylesXml, [System.Text.Encoding]::UTF8)
 
-    # Sheet 1: Inventario Geral
+    # Colunas das abas fixas: Inventario Geral (sheet1), Historico de Coletas (sheet2), Programas Instalados (sheet3)
     $sheet1Cols = @(
         @{ Name = "Hostname"; Prop = "Hostname"; Width = 18; Align = "BoldC" },
         @{ Name = "Unidade"; Prop = "Unidade"; Width = 16; Align = "BoldC" },
@@ -951,14 +1316,10 @@ function Save-SystemFrameExcel {
         @{ Name = "Endereco IPv4"; Prop = "RedeIPv4"; Width = 22; Align = "C" },
         @{ Name = "Endereco MAC"; Prop = "RedeMAC"; Width = 22; Align = "C" },
         @{ Name = "Qtd. Softwares"; Prop = "QtdSoftwares"; Width = 16; Align = "Badge" },
-        @{ Name = "Tempo de Atividade (Uptime)"; Prop = "Uptime"; Width = 28; Align = "L" }
+        @{ Name = "Tempo de Atividade (Uptime)"; Prop = "Uptime"; Width = 28; Align = "L" },
+        @{ Name = "Licenca do Sistema"; Prop = "LicencaSistemaTipo"; Width = 22; Align = "L" },
+        @{ Name = "Licenca de Software (resumo)"; Prop = "LicencaSoftwareResumo"; Width = 44; Align = "L" }
     )
-    $sheet1Xml = Build-WorksheetXml -SheetTitle "SYSTEM FRAME  |  INVENTARIO DE EQUIPAMENTOS E HARDWARE" `
-        -SheetSubtitle "Base de dados consolidada e atualizada automaticamente a cada execucao | Estacoes ativas" `
-        -Columns $sheet1Cols -RowsData $Computadores -IsActiveTab $true
-    [System.IO.File]::WriteAllText("$tempFolder\xl\worksheets\sheet1.xml", $sheet1Xml, [System.Text.Encoding]::UTF8)
-
-    # Sheet 2: Historico de Coletas
     $sheet2Cols = @(
         @{ Name = "Execucao #"; Prop = "Id"; Width = 14; Align = "BoldC" },
         @{ Name = "Data e Hora"; Prop = "DataHora"; Width = 22; Align = "C" },
@@ -972,12 +1333,6 @@ function Save-SystemFrameExcel {
         @{ Name = "IPv4 Ativo"; Prop = "RedeIPv4"; Width = 20; Align = "C" },
         @{ Name = "Qtd. Softwares"; Prop = "QtdSoftwares"; Width = 16; Align = "Badge" }
     )
-    $sheet2Xml = Build-WorksheetXml -SheetTitle "SYSTEM FRAME  |  HISTORICO DE EXECUCOES DO INVENTARIO" `
-        -SheetSubtitle "Registro cronologico de todas as coletas realizadas nas estacoes de trabalho" `
-        -Columns $sheet2Cols -RowsData $Historico -IsActiveTab $false
-    [System.IO.File]::WriteAllText("$tempFolder\xl\worksheets\sheet2.xml", $sheet2Xml, [System.Text.Encoding]::UTF8)
-
-    # Sheet 3: Programas Instalados
     $sheet3Cols = @(
         @{ Name = "Hostname"; Prop = "Hostname"; Width = 18; Align = "BoldC" },
         @{ Name = "Nome do Aplicativo"; Prop = "DisplayName"; Width = 46; Align = "BoldL" },
@@ -986,30 +1341,86 @@ function Save-SystemFrameExcel {
         @{ Name = "Data de Instalacao"; Prop = "InstallDate"; Width = 20; Align = "C" },
         @{ Name = "Data da Coleta"; Prop = "DataColeta"; Width = 20; Align = "C" }
     )
-    $sheet3Xml = Build-WorksheetXml -SheetTitle "SYSTEM FRAME  |  INVENTARIO DE SOFTWARES INSTALADOS" `
-        -SheetSubtitle "Relacao completa de softwares e aplicativos detectados nos equipamentos da rede" `
-        -Columns $sheet3Cols -RowsData $Softwares -IsActiveTab $false
-    [System.IO.File]::WriteAllText("$tempFolder\xl\worksheets\sheet3.xml", $sheet3Xml, [System.Text.Encoding]::UTF8)
 
-    # Compressão do pacote .xlsx
-    try {
-        if (Test-Path $FilePath) {
-            $testStream = [System.IO.File]::Open($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
-            $testStream.Close()
-            $testStream.Dispose()
-            Remove-Item -Path $FilePath -Force
+    # Escrita dos sheets: abas fixas (Inventario Geral, Historico de Coletas, Programas Instalados)
+    # + abas de clientes roteadas (Granado, The Controller, Passeio, Ventura)
+    # + aba de exceções (Excecoes Nao Classificados)
+    for ($i = 0; $i -lt $ExpectedSheets.Count; $i++) {
+        $name = $ExpectedSheets[$i]
+        $sheetFile = "sheet$(($i+1)).xml"
+        $isActive = ($name -eq "Inventario Geral")
+        $cols = $ClientSheetColumns
+        $data = @()
+        $title = if ($SheetTitles[$name]) { $SheetTitles[$name] } else { @{ Title = "SYSTEM FRAME  |  ABA DE CLIENTES - $name"; Sub = "Equipamentos roteados para a unidade $name" } }
+        switch ($name) {
+            "Inventario Geral"            { $cols = $sheet1Cols; $data = @($Computadores) }
+            "Historico de Coletas"        { $cols = $sheet2Cols; $data = @($Historico) }
+            "Programas Instalados"        { $cols = $sheet3Cols; $data = @($Softwares) }
+            $AbaExcecoesNaoClassificados  { $cols = $ExcessSheetCols; $data = @($ExcessRows); $title = $SheetTitles[$name] }
+            default { $data = if ($SheetsData -and $SheetsData[$name]) { $SheetsData[$name] } else { @() } }
         }
-        [System.IO.Compression.ZipFile]::CreateFromDirectory($tempFolder, $FilePath)
-        Write-Host "[OK] Planilha consolidada atualizada com sucesso!" -ForegroundColor Green
-        Write-Host "Arquivo salvo em: $(Split-Path $FilePath -Leaf)" -ForegroundColor Cyan
+        $sheetXml = Build-WorksheetXml -SheetTitle $title.Title -SheetSubtitle $title.Sub -Columns $cols -RowsData $data -IsActiveTab $isActive
+        [System.IO.File]::WriteAllText("$tempFolder\xl\worksheets\$sheetFile", $sheetXml, [System.Text.Encoding]::UTF8)
+    }
+
+    # Compressão do pacote .xlsx em arquivo temporário (sem sobrescrever o destino antes de validar)
+    $zipNew = "$FilePath.new_$([System.IO.Path]::GetRandomFileName())"
+    try {
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($tempFolder, $zipNew)
     } catch {
-        $backupPath = [System.IO.Path]::ChangeExtension($FilePath, "_$HostName.xlsx")
-        if (Test-Path $backupPath) { Remove-Item -Path $backupPath -Force -ErrorAction SilentlyContinue }
-        [System.IO.Compression.ZipFile]::CreateFromDirectory($tempFolder, $backupPath)
-        Write-Host "[AVISO] Arquivo principal bloqueado pelo Excel. Copia salva em: $(Split-Path $backupPath -Leaf)" -ForegroundColor Yellow
+        Write-Host "[ERRO] Falha ao compilar o pacote .xlsx: $($_.Exception.Message.Split([char]10)[0])" -ForegroundColor Red
+        Add-AuditStep -Audit $Audit "ExcelSalvamento" "Erro" "Falha ao compilar o pacote .xlsx"
+        return $false
+    }
+
+    # Tentativas com retry + fallback se o arquivo principal estiver bloqueado
+    $attempts = 0
+    $saved = $false
+    try {
+        while ($attempts -lt 5) {
+            $attempts++
+            try {
+                if (Test-Path -LiteralPath $FilePath) {
+                    if (-not (Test-FileShareAvailable $FilePath)) { throw [System.IO.IOException]::new("Arquivo bloqueado") }
+                    $backup = "$FilePath.antigo_$([System.IO.Path]::GetRandomFileName())"
+                    Rename-Item -LiteralPath $FilePath -NewName $backup -ErrorAction Stop
+                    Rename-Item -LiteralPath $zipNew -NewName $FilePath -ErrorAction Stop
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+                } else {
+                    Rename-Item -LiteralPath $zipNew -NewName $FilePath -ErrorAction Stop
+                }
+                $saved = $true
+                break
+            } catch {
+                if ($attempts -ge 5) {
+                    # Fallback: salvar cópia separada quando o arquivo principal está bloqueado
+                    $fallback = Join-Path (Split-Path -Path $FilePath -Parent) ("Inventario_SystemFrame_Bloqueado_$HostName" + "_" + (Get-Date -Format "ddMMyyyy_HHmmss") + ".zip")
+                    try {
+                        Copy-Item -LiteralPath $zipNew -Destination $fallback -Force -ErrorAction Stop
+                        Write-Host "[AVISO] Arquivo principal bloqueado. Cópia salva em: $(Split-Path $fallback -Leaf)" -ForegroundColor Yellow
+                        Add-AuditWarning $Audit "Arquivo principal bloqueado. Cópia salva em: $(Split-Path $fallback -Leaf)"
+                    } catch {
+                        Write-Host "[ERRO] Não foi possível gravar a planilha: $($_.Exception.Message.Split([char]10)[0])" -ForegroundColor Red
+                        Add-AuditError $Audit "Falha ao gravar Inventario_SystemFrame.xlsx: $($_.Exception.Message)"
+                    }
+                } else {
+                    Start-Sleep -Seconds 3
+                }
+            }
+        }
     } finally {
+        if (Test-Path -LiteralPath $zipNew) { Remove-Item -LiteralPath $zipNew -Force -ErrorAction SilentlyContinue }
         Remove-Item -Recurse -Force $tempFolder -ErrorAction SilentlyContinue
     }
+
+    if ($saved) {
+        Write-Host "[OK] Planilha consolidada atualizada com sucesso!" -ForegroundColor Green
+        Write-Host "Arquivo salvo em: $(Split-Path $FilePath -Leaf)" -ForegroundColor Cyan
+        Add-AuditStep -Audit $Audit "ExcelSalvamento" "OK" "Abas gravadas: $($ExpectedSheets.Count)"
+    } else {
+        Add-AuditStep -Audit $Audit "ExcelSalvamento" "Fallback" "Arquivo principal bloqueado"
+    }
+    return $saved
 }
 
 # -------------------------------------------------------------
@@ -1038,62 +1449,118 @@ if (-not $Database) {
 
 # Objeto do Equipamento Atual
 $CurrentCompObj = [PSCustomObject]@{
-    Hostname        = $HostName
-    Unidade         = $Unidade
-    DataHora        = $DataHora
-    Usuario         = $CurrentUser
-    Fabricante      = $Fabricante
-    Modelo          = $Modelo
-    SerialTag       = $SerialTag
-    OSName          = $OSName
-    OSBuild         = $OSBuild
-    OSArch          = $OSArch
-    SecureBoot      = $SecureBootText
-    BiosVersion     = $BiosCompleto
-    CPU             = $CPUName
-    CPUCores        = $CPUCoresClean
-    CPUClock        = $CPUClock
-    RAMTotal        = if ($TotalRAMGB -gt 0) { "$TotalRAMGB GB" } elseif ($existingComp -and $existingComp.RAMTotal) { $existingComp.RAMTotal } else { "0 GB" }
-    RAMSlots        = if ($RAMSlotsUsed -gt 0) { "$RAMSlotsUsed slot(s)" } elseif ($existingComp -and $existingComp.RAMSlots) { $existingComp.RAMSlots } else { "-" }
-    RAMSpeed        = if ($RAMTypeStr -and $RAMTypeStr -ne "-") { $RAMTypeStr } elseif ($existingComp -and $existingComp.RAMSpeed) { $existingComp.RAMSpeed } else { "-" }
-    DiscoTotal      = if ($TotalDiskGB -gt 0) { "$TotalDiskGB GB" } elseif ($existingComp -and $existingComp.DiscoTotal) { $existingComp.DiscoTotal } else { "0 GB" }
-    DiscoLivre      = if ($TotalFreeGB -gt 0) { "$TotalFreeGB GB" } elseif ($existingComp -and $existingComp.DiscoLivre) { $existingComp.DiscoLivre } else { "0 GB" }
-    DiscoPctLivre   = if ($TotalFreePct -and $TotalFreePct -ne "-") { $TotalFreePct } elseif ($existingComp -and $existingComp.DiscoPctLivre) { $existingComp.DiscoPctLivre } else { "-" }
-    GPU             = if ($GPUCleanText -and $GPUCleanText -ne "-") { $GPUCleanText } elseif ($existingComp -and $existingComp.GPU) { $existingComp.GPU } else { "-" }
-    RedeIPv4        = if ($NetIPv4Clean -and $NetIPv4Clean -ne "-") { $NetIPv4Clean } elseif ($existingComp -and $existingComp.RedeIPv4) { $existingComp.RedeIPv4 } else { "-" }
-    RedeMAC         = if ($NetMACClean -and $NetMACClean -ne "-") { $NetMACClean } elseif ($existingComp -and $existingComp.RedeMAC) { $existingComp.RedeMAC } else { "-" }
-    QtdSoftwares    = if ($AppCount -gt 0) { $AppCount } elseif ($existingComp -and $existingComp.QtdSoftwares) { $existingComp.QtdSoftwares } else { 0 }
-    Uptime          = if ($UptimeStr -and $UptimeStr -ne "-") { $UptimeStr } elseif ($existingComp -and $existingComp.Uptime) { $existingComp.Uptime } else { "-" }
+    Hostname            = $HostName
+    Unidade             = $Unidade
+    MachineKey          = $MachineKey
+    UUID                = $UUID
+    DataHora            = $DataHora
+    Usuario             = $CurrentUser
+    Fabricante          = $Fabricante
+    Modelo              = $Modelo
+    SerialTag           = $SerialTag
+    OSName              = $OSName
+    OSBuild             = $OSBuild
+    OSArch              = $OSArch
+    SecureBoot          = $SecureBootText
+    BiosVersion         = $BiosCompleto
+    CPU                 = $CPUName
+    CPUCores            = $CPUCoresClean
+    CPUClock            = $CPUClock
+    RAMTotal            = if ($TotalRAMGB -gt 0) { "$TotalRAMGB GB" } elseif ($existingComp -and $existingComp.RAMTotal) { $existingComp.RAMTotal } else { "0 GB" }
+    RAMSlots            = if ($RAMSlotsUsed -gt 0) { "$RAMSlotsUsed slot(s)" } elseif ($existingComp -and $existingComp.RAMSlots) { $existingComp.RAMSlots } else { "-" }
+    RAMSpeed            = if ($RAMTypeStr -and $RAMTypeStr -ne "-") { $RAMTypeStr } elseif ($existingComp -and $existingComp.RAMSpeed) { $existingComp.RAMSpeed } else { "-" }
+    DiscoTotal          = if ($TotalDiskGB -gt 0) { "$TotalDiskGB GB" } elseif ($existingComp -and $existingComp.DiscoTotal) { $existingComp.DiscoTotal } else { "0 GB" }
+    DiscoLivre          = if ($TotalFreeGB -gt 0) { "$TotalFreeGB GB" } elseif ($existingComp -and $existingComp.DiscoLivre) { $existingComp.DiscoLivre } else { "0 GB" }
+    DiscoPctLivre       = if ($TotalFreePct -and $TotalFreePct -ne "-") { $TotalFreePct } elseif ($existingComp -and $existingComp.DiscoPctLivre) { $existingComp.DiscoPctLivre } else { "-" }
+    GPU                 = if ($GPUCleanText -and $GPUCleanText -ne "-") { $GPUCleanText } elseif ($existingComp -and $existingComp.GPU) { $existingComp.GPU } else { "-" }
+    RedeIPv4            = if ($NetIPv4Clean -and $NetIPv4Clean -ne "-") { $NetIPv4Clean } elseif ($existingComp -and $existingComp.RedeIPv4) { $existingComp.RedeIPv4 } else { "-" }
+    RedeMAC             = if ($NetMACClean -and $NetMACClean -ne "-") { $NetMACClean } elseif ($existingComp -and $existingComp.RedeMAC) { $existingComp.RedeMAC } else { "-" }
+    QtdSoftwares        = if ($AppCount -gt 0) { $AppCount } elseif ($existingComp -and $existingComp.QtdSoftwares) { $existingComp.QtdSoftwares } else { 0 }
+    Uptime              = if ($UptimeStr -and $UptimeStr -ne "-") { $UptimeStr } elseif ($existingComp -and $existingComp.Uptime) { $existingComp.Uptime } else { "-" }
+    LicencaSistemaTipo      = $LicencaSistemaTipo
+    LicencaSistemaDescricao = $LicencaSistemaDescricao
+    LicencaSoftwareList     = @($LicencaSoftwareList)
+    LicencaSoftwareResumo   = $LicencaSoftwareResumo
 }
 
 # Atualizar campo Unidade para registros já existentes na base
+# (regra de roteamento determinística, mesma usada para a planilha)
 foreach ($c in $Database.Computadores) {
-    if (-not $c.Unidade -or $c.Unidade -eq "-") {
-        if ($c.Hostname -like "MTZ*") { $c.Unidade = "Granado" }
-        elseif ($c.Hostname -like "VCT*") { $c.Unidade = "Ventura" }
-        elseif ($c.Hostname -like "CBRECPC*") { $c.Unidade = "Passeio" }
-        elseif ($c.Hostname -like "TC-*") { $c.Unidade = "The Controller" }
-        else { $c.Unidade = "-" }
+    if ([string]::IsNullOrWhiteSpace((Get-PropValue $c "Unidade")) -or ((Get-PropValue $c "Unidade") -eq "-")) {
+        $route = Get-RouteByHostname (Get-PropValue $c "Hostname")
+        $c.Unidade = if ($route) { $route.Tab } else { $AbaExcecoesNaoClassificados }
     }
 }
 foreach ($h in $Database.Historico) {
-    if (-not $h.Unidade -or $h.Unidade -eq "-") {
-        if ($h.Hostname -like "MTZ*") { $h.Unidade = "Granado" }
-        elseif ($h.Hostname -like "VCT*") { $h.Unidade = "Ventura" }
-        elseif ($h.Hostname -like "CBRECPC*") { $h.Unidade = "Passeio" }
-        elseif ($h.Hostname -like "TC-*") { $h.Unidade = "The Controller" }
-        else { $h.Unidade = "-" }
+    if ([string]::IsNullOrWhiteSpace((Get-PropValue $h "Unidade")) -or ((Get-PropValue $h "Unidade") -eq "-")) {
+        $route = Get-RouteByHostname (Get-PropValue $h "Hostname")
+        $h.Unidade = if ($route) { $route.Tab } else { $AbaExcecoesNaoClassificados }
     }
 }
 
-# 1. Atualizar ou inserir na lista de Computadores
+# ----------------------------------------------------------------
+# 6. ATUALIZAÇÃO DA BASE DE DADOS, ROTEAMENTO E ARQUIVO EXCEL
+# ----------------------------------------------------------------
+# Auditoria da execução corrente (arquivo Inventario_Auditoria.json)
+$Audit = [ordered]@{
+    DataHora  = $DataHora
+    Hostname  = $HostName
+    Unidade   = $Unidade
+    Acao      = "Nao Inicializado"
+    Acoes     = @()
+    AbasExcel = @()
+    Avisos    = @()
+    Erros     = @()
+}
+Add-AuditStep $Audit "Coleta" "OK" "Dados de CIM coletados"
+
+# 1. Atualizar ou inserir na lista de Computadores (UPSERT por chave única)
+# Chave identitária: Hostname normalizado; fallback SerialNumber/UUID quando aplicável
+# Remove duplicatas legadas: mantém o primeiro registro por chave e descarta os repetidos
+$seenCompIdentity = @{}
+$dedupedComps = @()
+foreach ($c in @($Database.Computadores)) {
+    $identityKey = Get-MachineKey -Hostname (Get-PropValue $c "Hostname") -SerialNumber (Get-PropValue $c "SerialTag") -UUID (Get-PropValue $c "UUID")
+    if ($identityKey -and $seenCompIdentity.ContainsKey($identityKey)) { continue }
+    if ($identityKey) { $seenCompIdentity[$identityKey] = $true }
+    $dedupedComps += $c
+}
+$Database.Computadores = $dedupedComps
+
+# Registro de inconsistências em registros existentes (avisa no audit sem bloquear)
+foreach ($c in $Database.Computadores) {
+    $errs = Test-MandatoryFields -Comp $c
+    if ($errs.Count -gt 0) {
+        Add-AuditWarning $Audit "Registro com dados críticos ausentes: $((Get-PropValue $c "Hostname")) -> $($errs -join '; ')"
+    }
+}
+
 $existingCompIndex = -1
 for ($idx = 0; $idx -lt $Database.Computadores.Count; $idx++) {
-    if ($Database.Computadores[$idx].Hostname -eq $HostName) {
+    $recKey = Get-MachineKey -Hostname (Get-PropValue $Database.Computadores[$idx] "Hostname") -SerialNumber (Get-PropValue $Database.Computadores[$idx] "SerialTag") -UUID (Get-PropValue $Database.Computadores[$idx] "UUID")
+    if ($MachineKey -and $recKey -and $recKey -eq $MachineKey) {
         $existingCompIndex = $idx
         break
     }
 }
+$AcaoJson = if ($existingCompIndex -ge 0) { "Atualizacao" } else { "Insercao" }
+$Audit["Acao"] = $AcaoJson
+Add-AuditStep $Audit "JsonUpsert" $AcaoJson "Chave: $($MachineKey)"
+
+# Validar campos obrigatórios antes de salvar
+$ValidacaoErros = Test-MandatoryFields -Comp $CurrentCompObj
+if ($ValidacaoErros.Count -gt 0) {
+    foreach ($e in $ValidacaoErros) { Add-AuditError $Audit $e }
+    Add-AuditStep $Audit "ValidacaoJson" "Bloqueado" "Campos obrigatorios ausentes: $($ValidacaoErros -join ' | ')"
+    Write-Host ""
+    Write-Host "[ERRO] Campos obrigatorios ausentes - Inventario_Dados.json nao sera gravado:" -ForegroundColor Red
+    foreach ($e in $ValidacaoErros) { Write-Host "  - $e" -ForegroundColor Red }
+    Write-Host "  Hostname: $HostName" -ForegroundColor Yellow
+    Save-AuditLog -AuditFilePath (Join-Path $ScriptDir $AuditFileName) -Execution $Audit
+    exit 1
+}
+Add-AuditStep $Audit "ValidacaoJson" "OK" "Campos obrigatorios presentes"
+
 if ($existingCompIndex -ge 0) {
     $Database.Computadores[$existingCompIndex] = $CurrentCompObj
 } else {
@@ -1117,23 +1584,89 @@ $histEntry = [PSCustomObject]@{
 }
 $Database.Historico = @($Database.Historico) + $histEntry
 
-# 3. Atualizar Softwares deste Computador
-$otherSoftwares = @($Database.Softwares | Where-Object { $_.Hostname -ne $HostName })
+# 3. Atualizar Softwares deste Computador (removendo a lista de softwares deste equipamento antes de reinserir)
+$currentKeys = @($MachineKeyCandidates)
+$otherSoftwares = @($Database.Softwares | Where-Object {
+    $isThisMachine = $false
+    foreach ($k in (Get-MachineKeyCandidates $_)) { if ($currentKeys -contains $k) { $isThisMachine = $true; break } }
+    -not $isThisMachine
+})
 $Database.Softwares = $otherSoftwares + ($SoftwareCleanRecords | Sort-Object DisplayName)
 
-# Salvar base JSON persistente
-$jsonOut = $Database | ConvertTo-Json -Depth 6
-[System.IO.File]::WriteAllText($DataStoreFile, $jsonOut, [System.Text.Encoding]::UTF8)
+# 4. Roteamento dos equipamentos para as abas do Excel (regras determinísticas)
+$RoutedOrder = @($PrefixMap | ForEach-Object { $_.Tab })
+$SheetsData = @{}
+$AuditDuplicatas = @()
+foreach ($tab in $RoutedOrder) {
+    $rows = @($Database.Computadores | Where-Object {
+        $r = Get-RouteByHostname (Get-PropValue $_ "Hostname")
+        $r -and $r.Tab -eq $tab
+    })
+    # Upsert seguro: evita linhas duplicadas da mesma máquina na mesma aba
+    $seen = @{}
+    $deduped = @()
+    foreach ($c in $rows) {
+        $hn = Normalize-Hostname (Get-PropValue $c "Hostname")
+        if (-not [string]::IsNullOrEmpty($hn)) {
+            if ($seen.ContainsKey($hn)) {
+                $AuditDuplicatas += @{ Tab = $tab; Hostname = $hn; MachineKey = (Get-PropValue $c "MachineKey") }
+                continue
+            }
+            $seen[$hn] = $true
+        }
+        $deduped += $c
+    }
+    $SheetsData[$tab] = $deduped
+    Add-AuditStep $Audit "ExcelLinhas_$tab" "OK" "Linhas: $($deduped.Count); duplicatas removidas: $($rows.Count - $deduped.Count)"
+}
+$ExcessRows = @()
+foreach ($c in $Database.Computadores) {
+    $route = Get-RouteByHostname (Get-PropValue $c "Hostname")
+    if (-not $route) {
+        $hn = Get-PropValue $c "Hostname"
+        $row = [PSCustomObject]@{
+            Hostname   = $hn
+            DataHora   = Get-PropValue $c "DataHora"
+            MachineKey = Get-PropValue $c "MachineKey"
+            Motivo     = "Hostname sem prefixo MTZN/TC/VCT/CPC reconhecido pelo roteamento deterministico"
+        }
+        $ExcessRows += $row
+        Add-AuditWarning $Audit "Hostname sem prefixo reconhecido: '$hn' (aba '$AbaExcecoesNaoClassificados')"
+    }
+}
+$ExpectedSheets = @(
+    @("Inventario Geral", "Historico de Coletas", "Programas Instalados") + $RoutedOrder + @($AbaExcecoesNaoClassificados)
+)
 
-# Salvar Planilha Excel Consolidada
-Save-SystemFrameExcel -FilePath $ExcelFile `
+# 5. Salvar base JSON persistente (gravação atômica: temp + renomeio, sem corromper o arquivo)
+$jsonOut = $Database | ConvertTo-Json -Depth 6
+$jsonSaved = Save-JsonAtomic -FilePath $DataStoreFile -Json $jsonOut
+Add-AuditStep $Audit "JsonSave" $(if ($jsonSaved) { "OK" } else { "Erro" }) "Inventario_Dados.json ($DataStoreFile)"
+
+# 6. Salvar Planilha Excel Consolidada
+$ExcelSaved = Save-SystemFrameExcel -FilePath $ExcelFile `
     -Computadores $Database.Computadores `
     -Historico $Database.Historico `
-    -Softwares $Database.Softwares
+    -Softwares $Database.Softwares `
+    -ExpectedSheets $ExpectedSheets `
+    -SheetsData $SheetsData `
+    -ExcessRows $ExcessRows `
+    -Audit $Audit
+Add-AuditStep $Audit "Auditoria" "OK" "Abas gravadas: $($ExpectedSheets -join ', ')"
+$Audit["AbasExcel"] = $ExpectedSheets
+$Audit["Acao"] = $AcaoJson
+$FoundSheets = Get-ExcelSheetNames -FilePath $ExcelFile
+$Missing = $ExpectedSheets | Where-Object { $FoundSheets -notcontains $_ }
+if ($Missing) { Add-AuditWarning $Audit "Abas ausentes no workbook: $($Missing -join ', ')" }
+
+# Salvar Log de Auditoria por execução
+Save-AuditLog -AuditFilePath (Join-Path $ScriptDir $AuditFileName) -Execution $Audit
 
 Write-Host "`n=======================================================" -ForegroundColor Cyan
 Write-Host "       INVENTARIO SYSTEM FRAME CONCLUIDO COM SUCESSO!   " -ForegroundColor Green
 Write-Host "=======================================================" -ForegroundColor Cyan
 Write-Host "  [HTML]     $OutputFile" -ForegroundColor Yellow
 Write-Host "  [PLANILHA] $ExcelFile" -ForegroundColor Yellow
+Write-Host "  [AUDITORIA] $(Join-Path $ScriptDir $AuditFileName)" -ForegroundColor Yellow
+Write-Host "  [LICENCA]   $($LicencaSistemaTipo) ($($LicencaSistemaDescricao))" -ForegroundColor Yellow
 Write-Host "=======================================================`n" -ForegroundColor Cyan
