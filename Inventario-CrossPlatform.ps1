@@ -319,8 +319,14 @@ function Get-SystemInfo {
         } catch { $result.SecureBootText = "Indisponivel (Legacy BIOS)"; $result.SecureBootStatus = "Indisponivel (Legacy BIOS)" }
     }
     elseif ($IsLinux) {
-        $hostname = Invoke-CommandSafe "hostnamectl" "--static" -or (Invoke-CommandSafe "hostname")
-        $result.Hostname = if ($hostname) { $hostname } else { $env:HOSTNAME }
+        # Hostname - múltiplas tentativas
+        $hostname = Invoke-CommandSafe "hostnamectl" "--static"
+        if (-not $hostname) { $hostname = Invoke-CommandSafe "hostname" }
+        if (-not $hostname -and (Test-Path "/etc/hostname")) { $hostname = (Get-Content "/etc/hostname" -Raw).Trim() }
+        if (-not $hostname) { $hostname = $env:HOSTNAME }
+        if (-not $hostname) { $hostname = $env:COMPUTERNAME }
+        if (-not $hostname) { $hostname = "linux-host" }
+        $result.Hostname = $hostname
 
         $user = Invoke-CommandSafe "whoami"
         $result.CurrentUser = if ($user) { "$env:USER@$($result.Hostname)" } else { $env:USER }
@@ -332,27 +338,48 @@ function Get-SystemInfo {
                 if ($_ -match '^(\w+)=(.*)$') { $osRelease[$matches[1]] = $matches[2].Trim('"') }
             }
         }
-        $result.OSName = "$($osRelease.PRETTY_NAME) $($osRelease.VERSION_ID)"
+        $result.OSName = if ($osRelease.PRETTY_NAME) { "$($osRelease.PRETTY_NAME) $($osRelease.VERSION_ID)" } else { "Linux" }
         $result.OSBuild = $osRelease.BUILD_ID ?? "-"
         $result.OSArch = (Invoke-CommandSafe "uname" "-m") ?? "-"
 
-        # Fabricante/Modelo/Serial/UUID via dmidecode (precisa sudo)
-        $dmiSys = Invoke-CommandSafe "dmidecode" "-t", "system" -or (Invoke-CommandSafe "sudo" "dmidecode", "-t", "system")
-        if ($dmiSys) {
-            $result.Fabricante = ($dmiSys -match "Manufacturer:\s+(.+)") ? $matches[1].Trim() : "-"
-            $result.Modelo     = ($dmiSys -match "Product Name:\s+(.+)") ? $matches[1].Trim() : "-"
-            $result.SerialTag  = ($dmiSys -match "Serial Number:\s+(.+)") ? $matches[1].Trim() : "-"
-            $result.UUID       = ($dmiSys -match "UUID:\s+(.+)") ? $matches[1].Trim() : $null
-        } else {
-            $result.Fabricante = "-"; $result.Modelo = "-"; $result.SerialTag = "-"; $result.UUID = $null
+        # Fabricante/Modelo/Serial/UUID - tenta dmidecode (com/sem sudo) E /sys/class/dmi/id/ (sem sudo)
+        $dmiSys = Invoke-CommandSafe "dmidecode" "-t", "system"
+        if (-not $dmiSys) { $dmiSys = Invoke-CommandSafe "sudo" "dmidecode", "-t", "system" }
+        
+        # Fallback: /sys/class/dmi/id/ (legível sem sudo na maioria dos sistemas)
+        $sysDmi = @{}
+        if (Test-Path "/sys/class/dmi/id") {
+            Get-ChildItem "/sys/class/dmi/id" -File | ForEach-Object {
+                try { $sysDmi[$_.Name] = (Get-Content $_.FullName -Raw).Trim() } catch { }
+            }
         }
 
+        if ($dmiSys) {
+            $result.Fabricante = ($dmiSys -match "Manufacturer:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["board_vendor"] ?? $sysDmi["sys_vendor"] ?? "-")
+            $result.Modelo     = ($dmiSys -match "Product Name:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["product_name"] ?? $sysDmi["board_name"] ?? "-")
+            $result.SerialTag  = ($dmiSys -match "Serial Number:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["product_serial"] ?? $sysDmi["board_serial"] ?? "-")
+            $result.UUID       = ($dmiSys -match "UUID:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["product_uuid"] ?? $null)
+        } else {
+            $result.Fabricante = $sysDmi["board_vendor"] ?? $sysDmi["sys_vendor"] ?? "-"
+            $result.Modelo     = $sysDmi["product_name"] ?? $sysDmi["board_name"] ?? "-"
+            $result.SerialTag  = $sysDmi["product_serial"] ?? $sysDmi["board_serial"] ?? "-"
+            $result.UUID       = $sysDmi["product_uuid"] ?? $null
+        }
+        # Garante que não sejam vazios
+        if ([string]::IsNullOrWhiteSpace($result.Fabricante)) { $result.Fabricante = "-" }
+        if ([string]::IsNullOrWhiteSpace($result.Modelo)) { $result.Modelo = "-" }
+        if ([string]::IsNullOrWhiteSpace($result.SerialTag)) { $result.SerialTag = "-" }
+
         # BIOS via dmidecode
-        $dmiBios = Invoke-CommandSafe "dmidecode" "-t", "bios" -or (Invoke-CommandSafe "sudo" "dmidecode", "-t", "bios")
+        $dmiBios = Invoke-CommandSafe "dmidecode" "-t", "bios"
+        if (-not $dmiBios) { $dmiBios = Invoke-CommandSafe "sudo" "dmidecode", "-t", "bios" }
         if ($dmiBios) {
-            $result.BiosVersion = ($dmiBios -match "Version:\s+(.+)") ? $matches[1].Trim() : "-"
-            $result.BiosDate    = ($dmiBios -match "Release Date:\s+(.+)") ? $matches[1].Trim() : "N/A"
-        } else { $result.BiosVersion = "-"; $result.BiosDate = "N/A" }
+            $result.BiosVersion = ($dmiBios -match "Version:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["bios_version"] ?? "-")
+            $result.BiosDate    = ($dmiBios -match "Release Date:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["bios_date"] ?? "N/A")
+        } else {
+            $result.BiosVersion = $sysDmi["bios_version"] ?? "-"
+            $result.BiosDate    = $sysDmi["bios_date"] ?? "N/A"
+        }
 
         # Uptime
         $uptimeSec = Invoke-CommandSafe "cat" "/proc/uptime"
@@ -1417,7 +1444,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Escape-Xml([string]$str) {
     if ([string]::IsNullOrEmpty($str)) { return "" }
-    return $str.Replace("&", "&").Replace("<", "<").Replace(">", ">").Replace('"', """).Replace("'", "&apos;")
+    return $str.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace('"', "&quot;").Replace("'", "&apos;")
 }
 function Get-ExcelColName([int]$colNumber) {
     $dividend = $colNumber; $colName = ""
