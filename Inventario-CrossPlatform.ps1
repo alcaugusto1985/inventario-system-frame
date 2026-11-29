@@ -370,12 +370,18 @@ function Get-SystemInfo {
         $result.OSBuild = $osRelease.BUILD_ID ?? "-"
         $result.OSArch = (Invoke-CommandSafe "/usr/bin/uname" "-m") ?? "-"
 
-        # Fabricante/Modelo/Serial/UUID - tenta dmidecode (sem sudo se root, com sudo se usuário)
-        $dmiSys = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "system"
-        if (-not $dmiSys -and (Test-IsRoot)) { $dmiSys = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "system" }
-        elseif (-not $dmiSys) { $dmiSys = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "system" }
+        # Verifica se dmidecode está disponível
+        $hasDmidecode = (Get-Command "/usr/sbin/dmidecode" -ErrorAction SilentlyContinue) -ne $null
         
-        # Fallback: /sys/class/dmi/id/ (legível sem sudo na maioria dos sistemas)
+        # Fabricante/Modelo/Serial/UUID - tenta dmidecode (sem sudo se root, com sudo se usuário)
+        $dmiSys = $null
+        if ($hasDmidecode) {
+            $dmiSys = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "system"
+            if (-not $dmiSys -and (Test-IsRoot)) { $dmiSys = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "system" }
+            elseif (-not $dmiSys) { $dmiSys = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "system" }
+        }
+        
+        # Fallback: /sys/class/dmi/id/ (legível sem sudo na maioria dos sistemas, exceto serial)
         $sysDmi = @{}
         if (Test-Path "/sys/class/dmi/id") {
             Get-ChildItem "/sys/class/dmi/id" -File | ForEach-Object {
@@ -391,9 +397,15 @@ function Get-SystemInfo {
         } else {
             $result.Fabricante = $sysDmi["board_vendor"] ?? $sysDmi["sys_vendor"] ?? "-"
             $result.Modelo     = $sysDmi["product_name"] ?? $sysDmi["board_name"] ?? "-"
-            # SerialTag: tenta ler product_serial (requer root), senão mostra aviso
+            # SerialTag: tenta ler product_serial (requer root), senão mostra aviso claro
             $serial = $sysDmi["product_serial"] ?? $sysDmi["board_serial"] ?? $sysDmi["chassis_serial"] ?? $null
-            $result.SerialTag = if ($serial) { $serial } else { "Requer sudo/root para ler (dmidecode ou /sys/class/dmi/id/product_serial)" }
+            if ($serial) {
+                $result.SerialTag = $serial
+            } elseif ($hasDmidecode) {
+                $result.SerialTag = "Requer sudo/root para ler (execute com sudo ou instale dmidecode)"
+            } else {
+                $result.SerialTag = "dmidecode não instalado (instale com: sudo pacman -S dmidecode / apt install dmidecode)"
+            }
             $result.UUID       = $sysDmi["product_uuid"] ?? $null
         }
         # Garante que não sejam vazios
@@ -583,10 +595,16 @@ function Get-MemoryInfo {
         $totalKB = ($meminfo -match "MemTotal:\s+(\d+)") ? [long]$matches[1] : 0
         $result.TotalGB = if ($totalKB -gt 0) { [math]::Round($totalKB / 1MB, 2) } else { 0 }
 
+        # Verifica se dmidecode está disponível
+        $hasDmidecode = (Get-Command "/usr/sbin/dmidecode" -ErrorAction SilentlyContinue) -ne $null
+        
         # Slots e tipo via dmidecode (sem sudo se root, com sudo se usuário)
-        $dmiMem = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "memory"
-        if (-not $dmiMem -and (Test-IsRoot)) { $dmiMem = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "memory" }
-        elseif (-not $dmiMem) { $dmiMem = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "memory" }
+        $dmiMem = $null
+        if ($hasDmidecode) {
+            $dmiMem = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "memory"
+            if (-not $dmiMem -and (Test-IsRoot)) { $dmiMem = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "memory" }
+            elseif (-not $dmiMem) { $dmiMem = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "memory" }
+        }
         $slots = 0
         $speed = 0
         $type = ""
@@ -605,7 +623,12 @@ function Get-MemoryInfo {
             elseif ($speed -ge 800) { $type = "DDR3" }
             elseif ($speed -ge 400) { $type = "DDR2" }
         }
-        $result.TypeSpeed = if ($type -and $speed -gt 0) { "$type - $speed MHz" } elseif ($type) { $type } elseif ($speed -gt 0) { "$speed MHz" } else { "-" }
+        # TypeSpeed: mostra tipo/velocidade se disponível, senão mostra total RAM
+        if ($type -and $speed -gt 0) { $result.TypeSpeed = "$type - $speed MHz" }
+        elseif ($type) { $result.TypeSpeed = $type }
+        elseif ($speed -gt 0) { $result.TypeSpeed = "$speed MHz" }
+        elseif ($result.TotalGB -gt 0) { $result.TypeSpeed = "$($result.TotalGB) GB (tipo não detectado - instale dmidecode)" }
+        else { $result.TypeSpeed = "-" }
     }
     elseif ($IsMacOS) {
         $totalBytes = Invoke-CommandSafe "sysctl" "-n", "hw.memsize"
