@@ -279,6 +279,19 @@ function Invoke-CommandSafe {
     return $null
 }
 
+# Verifica se está rodando como root (UID 0)
+function Test-IsRoot {
+    if ($IsLinux -or $IsMacOS) {
+        return ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq "0") -or ($env:USER -eq "root") -or (id -u 2>$null -eq "0")
+    }
+    # Windows: verifica se é Administrador
+    try {
+        $principal = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        $adminRole = [System.Security.Principal.WindowsBuiltInRole]::Administrator
+        return $principal.IsInRole($adminRole)
+    } catch { return $false }
+}
+
 # Helper: Tenta múltiplos comandos até um funcionar
 function Invoke-FirstAvailable {
     param([string[][]]$Commands)
@@ -351,9 +364,10 @@ function Get-SystemInfo {
         $result.OSBuild = $osRelease.BUILD_ID ?? "-"
         $result.OSArch = (Invoke-CommandSafe "/usr/bin/uname" "-m") ?? "-"
 
-        # Fabricante/Modelo/Serial/UUID - tenta dmidecode (com/sem sudo) E /sys/class/dmi/id/ (sem sudo)
+        # Fabricante/Modelo/Serial/UUID - tenta dmidecode (sem sudo se root, com sudo se usuário)
         $dmiSys = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "system"
-        if (-not $dmiSys) { $dmiSys = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "system" }
+        if (-not $dmiSys -and (Test-IsRoot)) { $dmiSys = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "system" }
+        elseif (-not $dmiSys) { $dmiSys = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "system" }
         
         # Fallback: /sys/class/dmi/id/ (legível sem sudo na maioria dos sistemas)
         $sysDmi = @{}
@@ -381,7 +395,8 @@ function Get-SystemInfo {
 
         # BIOS via dmidecode
         $dmiBios = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "bios"
-        if (-not $dmiBios) { $dmiBios = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "bios" }
+        if (-not $dmiBios -and (Test-IsRoot)) { $dmiBios = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "bios" }
+        elseif (-not $dmiBios) { $dmiBios = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "bios" }
         if ($dmiBios) {
             $result.BiosVersion = ($dmiBios -match "Version:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["bios_version"] ?? "-")
             $result.BiosDate    = ($dmiBios -match "Release Date:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["bios_date"] ?? "N/A")
@@ -560,9 +575,10 @@ function Get-MemoryInfo {
         $totalKB = ($meminfo -match "MemTotal:\s+(\d+)") ? [long]$matches[1] : 0
         $result.TotalGB = if ($totalKB -gt 0) { [math]::Round($totalKB / 1MB, 2) } else { 0 }
 
-        # Slots e tipo via dmidecode (precisa sudo)
+        # Slots e tipo via dmidecode (sem sudo se root, com sudo se usuário)
         $dmiMem = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "memory"
-        if (-not $dmiMem) { $dmiMem = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "memory" }
+        if (-not $dmiMem -and (Test-IsRoot)) { $dmiMem = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "memory" }
+        elseif (-not $dmiMem) { $dmiMem = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "memory" }
         $slots = 0
         $speed = 0
         $type = ""
