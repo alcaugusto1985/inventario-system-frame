@@ -1460,9 +1460,6 @@ function Get-ExcelColName([int]$colNumber) {
 # Para brevidade, incluo aqui as funções essenciais (o código completo seria muito longo)
 # As funções originais Build-WorksheetXml e Save-SystemFrameExcel são compatíveis
 # pois recebem arrays de objetos com propriedades padronizadas.
-
-# Carrega as funções do script original para Excel
-. (Join-Path $ScriptDir "Inventario.ps1") # Isso carregaria as funções, mas evita re-executar a coleta
 # Melhor: extrair apenas as funções de Excel para um módulo separado. Por simplicidade, replicamos aqui:
 
 function Build-WorksheetXml {
@@ -1580,9 +1577,16 @@ function Save-SystemFrameExcel {
     New-Item -ItemType Directory -Path "$tempFolder\_rels" -Force | Out-Null
     New-Item -ItemType Directory -Path "$tempFolder\xl" -Force | Out-Null
     New-Item -ItemType Directory -Path "$tempFolder\xl\_rels" -Force | Out-Null
-    New-Item -ItemType Directory -Path "$tempFolder\xl\worksheets" -Force | Out-Null
+    # Criar estrutura de diretórios cross-platform
+    $relsDir = Join-Path $tempFolder "_rels"
+    $xlDir = Join-Path $tempFolder "xl"
+    $xlRelsDir = Join-Path $xlDir "_rels"
+    $worksheetsDir = Join-Path $xlDir "worksheets"
+    foreach ($d in $relsDir, $xlDir, $xlRelsDir, $worksheetsDir) {
+        if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+    }
 
-    [System.IO.File]::WriteAllText("$tempFolder\[Content_Types].xml", $contentTypes, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $tempFolder "[Content_Types].xml"), $contentTypes, [System.Text.Encoding]::UTF8)
 
     $dotRels = @'
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1590,18 +1594,18 @@ function Save-SystemFrameExcel {
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>
 '@
-    [System.IO.File]::WriteAllText("$tempFolder\_rels\.rels", $dotRels, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $relsDir ".rels"), $dotRels, [System.Text.Encoding]::UTF8)
 
     $wbRelParts = @()
     for ($i = 0; $i -lt $ExpectedSheets.Count; $i++) { $wbRelParts += "<Relationship Id=""rId$(($i+1))"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"" Target=""worksheets/sheet$(($i+1)).xml""/>" }
     $wbRelParts += "<Relationship Id=""rId$(($ExpectedSheets.Count+1))"" Type=""http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"" Target=""styles.xml""/>"
     $wbRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ($wbRelParts -join '') + '</Relationships>'
-    [System.IO.File]::WriteAllText("$tempFolder\xl\_rels\workbook.xml.rels", $wbRels, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $xlRelsDir "workbook.xml.rels"), $wbRels, [System.Text.Encoding]::UTF8)
 
     $sheetEntriesXml = @()
     for ($i = 0; $i -lt $ExpectedSheets.Count; $i++) { $sheetEntriesXml += "<sheet name=""$([System.Net.WebUtility]::HtmlEncode($ExpectedSheets[$i]))"" sheetId=""$(($i+1))"" r:id=""rId$(($i+1))""/>" }
     $wbXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="25600" windowHeight="14400"/></bookViews><sheets>' + ($sheetEntriesXml -join "`n") + '</sheets></workbook>'
-    [System.IO.File]::WriteAllText("$tempFolder\xl\workbook.xml", $wbXml, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $xlDir "workbook.xml"), $wbXml, [System.Text.Encoding]::UTF8)
 
     $stylesXml = @'
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1671,7 +1675,7 @@ function Save-SystemFrameExcel {
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>
 '@
-    [System.IO.File]::WriteAllText("$tempFolder\xl\styles.xml", $stylesXml, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $xlDir "styles.xml"), $stylesXml, [System.Text.Encoding]::UTF8)
 
     $sheet1Cols = @(
         @{ Name = "Hostname"; Prop = "Hostname"; Width = 18; Align = "BoldC" },
@@ -1736,12 +1740,32 @@ function Save-SystemFrameExcel {
             default { $data = if ($SheetsData -and $SheetsData[$name]) { $SheetsData[$name] } else { @() } }
         }
         $sheetXml = Build-WorksheetXml -SheetTitle $title.Title -SheetSubtitle $title.Sub -Columns $cols -RowsData $data -IsActiveTab $isActive
-        [System.IO.File]::WriteAllText("$tempFolder\xl\worksheets\$sheetFile", $sheetXml, [System.Text.Encoding]::UTF8)
+        # Usar Join-Path para caminho correto cross-platform (cria diretórios se necessário)
+        $worksheetsDir = Join-Path $tempFolder "xl/worksheets"
+        if (-not (Test-Path $worksheetsDir)) { New-Item -ItemType Directory -Path $worksheetsDir -Force | Out-Null }
+        $sheetPath = Join-Path $worksheetsDir $sheetFile
+        [System.IO.File]::WriteAllText($sheetPath, $sheetXml, [System.Text.Encoding]::UTF8)
     }
 
     $zipNew = "$FilePath.new_$([System.IO.Path]::GetRandomFileName())"
-    try { [System.IO.Compression.ZipFile]::CreateFromDirectory($tempFolder, $zipNew) }
-    catch { Write-Host "[ERRO] Falha ao compilar o pacote .xlsx: $($_.Exception.Message.Split([char]10)[0])" -ForegroundColor Red; Add-AuditStep $Audit "ExcelSalvamento" "Erro" "Falha ao compilar .xlsx"; return $false }
+    try {
+        # Usar ZipArchive manual para funcionar no Linux (CreateFromDirectory cria arquivos vazios no PWSH 7 Linux)
+        $files = [System.IO.Directory]::GetFiles($tempFolder, "*", [System.IO.SearchOption]::AllDirectories)
+        $zip = [System.IO.Compression.ZipFile]::Open($zipNew, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($file in $files) {
+                # No Linux, o separador é '/', garantir path relativo correto sem '/' inicial
+                $relativePath = $file.Substring($tempFolder.Length).TrimStart([System.IO.Path]::DirectorySeparatorChar).Replace("\", "/")
+                $entry = $zip.CreateEntry($relativePath, [System.IO.Compression.CompressionLevel]::Optimal)
+                $entryStream = $entry.Open()
+                try {
+                    $fileStream = [System.IO.File]::OpenRead($file)
+                    $fileStream.CopyTo($entryStream)
+                } finally { if ($fileStream) { $fileStream.Dispose() } }
+                $entryStream.Dispose()
+            }
+        } finally { $zip.Dispose() }
+    } catch { Write-Host "[ERRO] Falha ao compilar o pacote .xlsx: $($_.Exception.Message.Split([char]10)[0])" -ForegroundColor Red; Add-AuditStep $Audit "ExcelSalvamento" "Erro" "Falha ao compilar .xlsx"; return $false }
 
     $attempts = 0; $saved = $false
     try {
