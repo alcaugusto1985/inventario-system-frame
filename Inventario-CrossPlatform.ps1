@@ -474,7 +474,7 @@ function Get-CPUInfo {
         $result.Name = if ($brand) { $brand } else { "Apple Silicon / Intel" }
         $result.Cores = if ($cores -and $logical) { "$cores Fisicos / $logical Logicos" } else { "-" }
         $result.CoresHTML = $result.Cores
-        $result.Clock = if ($freq) { ([math]::Round([long]$freq / 1GHz, 2)).ToString() + " GHz" } else { "-" }
+        $result.Clock = if ($freq) { ([math]::Round([long]$freq / 1e9, 2)).ToString() + " GHz" } else { "-" }
     }
 
     return $result
