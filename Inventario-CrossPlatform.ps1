@@ -1444,7 +1444,7 @@ $HtmlContent = @"
         </div>
 
         <div class="kpi-grid">
-            <div class="kpi-card blue"><div class="kpi-title">MEM&Oacute;RIA RAM</div><div class="kpi-value">$TotalRAMGB GB ($RAMSlotsUsed slot$(if ($RAMSlotsUsed -eq '1') { '' } else { 's' }) usado)</div></div>
+            <div class="kpi-card blue"><div class="kpi-title">MEM&Oacute;RIA RAM</div><div class="kpi-value">$TotalRAMGB GB</div></div>
             <div class="kpi-card green"><div class="kpi-title">ARMAZENAMENTO LIVRE</div><div class="kpi-value">$TotalFreeGB GB / $TotalDiskGB GB</div></div>
             <div class="kpi-card orange"><div class="kpi-title">PROCESSADOR (CPU)</div><div class="kpi-value" style="font-size:16px;" title="$CPUName">$CPUName</div></div>
             <div class="kpi-card purple"><div class="kpi-title">PROGRAMAS INSTALADOS</div><div class="kpi-value">$AppCount aplicativos</div></div>
@@ -1474,7 +1474,7 @@ $HtmlContent = @"
             <div class="card-title">Especifica&ccedil;&otilde;es de Hardware e Conectividade</div>
             <div class="data-row"><span class="data-label">Processador e N&uacute;cleos:</span><span class="data-value">$CPUName &bull; $CPUCoresHTML</span></div>
             <div class="data-row"><span class="data-label">Frequ&ecirc;ncia da CPU / Clock:</span><span class="data-value">$CPUClock</span></div>
-            <div class="data-row"><span class="data-label">Mem&oacute;ria RAM:</span><span class="data-value">$RAMTypeStr</span></div>
+            <div class="data-row"><span class="data-label">Mem&oacute;ria RAM:</span><span class="data-value">$TotalRAMGB GB</div>
             <div class="data-row"><span class="data-label">Placas de V&iacute;deo (GPU):</span><span class="data-value">$GPUListHTML</span></div>
             <div class="data-row"><span class="data-label">Conex&otilde;es de Rede:</span><span class="data-value">$NetListHTML</span></div>
         </div>
