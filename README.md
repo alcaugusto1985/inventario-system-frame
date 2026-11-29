@@ -1,6 +1,8 @@
 # 🖥️ Inventário System Frame
 
-Solução automatizada em **PowerShell** e **Batch** para coleta de inventário de hardware, BIOS, conectividade e softwares instalados em estações Windows, com geração de relatório executivo em **HTML** e consolidação automática em **Planilha Excel (.xlsx)**.
+Solução automatizada em **PowerShell** para coleta de inventário de hardware, BIOS, conectividade e softwares instalados em estações **Windows, Linux e macOS**, com geração de relatório executivo em **HTML** e consolidação automática em **Planilha Excel (.xlsx)** via OpenXML nativo.
+
+**Versão Cross-Platform (PowerShell 7+):** Suporta Windows (PowerShell 5.1+), Linux (Ubuntu, Debian, RHEL, Fedora, Arch, Alpine, etc.) e macOS (Intel e Apple Silicon) com um único código base.
 
 ---
 
@@ -34,31 +36,34 @@ Solução automatizada em **PowerShell** e **Batch** para coleta de inventário 
 
 ```text
 Inventário System Frame/
-├── Granado/                  # Relatórios de máquinas da unidade Granado (prefixo MTZN)
-├── Passeio/                  # Relatórios de máquinas da unidade Passeio (prefixo CPC)
-├── The Controller/           # Relatórios de máquinas The Controller (prefixo TC)
-├── Ventura/                  # Relatórios de máquinas da unidade Ventura (prefixo VCT)
-├── Inventario.ps1            # Script principal de coleta e automação
-├── Iventario_SystemFrame.bat # Inicializador de um clique para o usuário final
-├── Inventario_SystemFrame.xlsx # Planilha consolidada de equipamentos e softwares
-├── Inventario_Dados.json     # Base estruturada persistente de coletas
-├── Inventario_Auditoria.json   # Log de auditoria por execução
-├── .gitignore                # Arquivos ignorados pelo Git
-└── README.md                 # Documentação do projeto
+├── Granado/                      # Relatórios de máquinas da unidade Granado (prefixo MTZN)
+├── Passeio/                      # Relatórios de máquinas da unidade Passeio (prefixo CPC)
+├── The Controller/               # Relatórios de máquinas The Controller (prefixo TC)
+├── Ventura/                      # Relatórios de máquinas da unidade Ventura (prefixo VCT)
+├── Inventario.ps1                # Script principal Windows (PowerShell 5.1+)
+├── Inventario-CrossPlatform.ps1  # Script cross-platform (PowerShell 7+)
+├── inventario.sh                 # Launcher shell para Linux/macOS
+├── Iventario_SystemFrame.bat     # Inicializador Windows (.bat)
+├── Inventario_SystemFrame.xlsx   # Planilha consolidada de equipamentos e softwares
+├── Inventario_Dados.json         # Base estruturada persistente de coletas
+├── Inventario_Auditoria.json     # Log de auditoria por execução
+├── .gitignore                    # Arquivos ignorados pelo Git
+└── README.md                     # Documentação do projeto
 ```
 
 ---
 
 ## 🚀 Como Executar
 
-### Opção 1: Inicializador Rápido (.bat)
+### Windows (PowerShell 5.1+)
+#### Opção 1: Inicializador Rápido (.bat)
 Dê um duplo clique no arquivo:
 ```cmd
 Iventario_SystemFrame.bat
 ```
 O script cuidará da liberação temporária de execução do PowerShell (`Bypass`), executará a coleta, salvará os relatórios nas pastas corretas e abrirá o relatório HTML no navegador padrão.
 
-### Opção 2: Linha de Comando (PowerShell)
+#### Opção 2: Linha de Comando (PowerShell)
 Execute no terminal do PowerShell como usuário ou Administrador:
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File .\Inventario.ps1
@@ -66,10 +71,44 @@ powershell.exe -ExecutionPolicy Bypass -File .\Inventario.ps1
 
 ---
 
+### Linux / macOS (PowerShell 7+ / pwsh)
+#### Opção 1: Launcher Shell (Recomendado)
+```bash
+./inventario.sh
+```
+O script `inventario.sh` verifica dependências, valida a instalação do PowerShell 7+ e executa a coleta cross-platform.
+
+#### Opção 2: PowerShell Direto
+```bash
+pwsh -NoProfile -ExecutionPolicy Bypass -File ./Inventario-CrossPlatform.ps1
+```
+
+#### Opção 3: Via sudo (para coleta completa de hardware no Linux)
+```bash
+sudo pwsh -NoProfile -ExecutionPolicy Bypass -File ./Inventario-CrossPlatform.ps1
+```
+> **Nota:** No Linux, `dmidecode` requer `sudo` para acessar informações completas de BIOS, memória (slots/tipo/velocidade) e placa-mãe. Sem sudo, a coleta funciona mas com dados limitados.
+
+---
+
 ## 📋 Requisitos
+
+### Windows (Script Original: `Inventario.ps1`)
 - **Sistema Operacional:** Windows 10, Windows 11 ou Windows Server.
 - **PowerShell:** Versão 5.1 ou superior (nativa no Windows).
 - **Permissões:** Executável por usuários locais ou via script de logon/GPO de rede.
+
+### Linux / macOS (Script Cross-Platform: `Inventario-CrossPlatform.ps1`)
+- **PowerShell:** Versão 7.0 ou superior (`pwsh` / PowerShell Core)
+  - Linux: `sudo apt install powershell` / `sudo dnf install powershell` / `sudo pacman -S powershell` / `sudo apk add powershell`
+  - macOS: `brew install powershell`
+- **Linux - Dependências recomendadas:**
+  - `dmidecode` (requer `sudo` para BIOS, memória, placa-mãe completos)
+  - `lscpu`, `lsblk`, `lspci`, `ip` (geralmente pré-instalados)
+  - Gerenciador de pacotes: `dpkg`/`apt` (Debian/Ubuntu), `rpm`/`dnf` (RHEL/Fedora), `pacman` (Arch), `zypper` (openSUSE), `apk` (Alpine)
+  - Opcionais: `mokutil` (Secure Boot), `snap`, `flatpak`
+- **macOS - Dependências nativas:** `system_profiler`, `sysctl`, `diskutil`, `networksetup`, `pkgutil` (todas nativas)
+  - Opcional: Homebrew (`brew`) para inventário de pacotes brew
 
 ---
 
@@ -87,6 +126,47 @@ A coleta de licenças é **best-effort nativo** — são fontes nativas do Windo
 | **Locais alternativos sugeridos** | `slmgr /dli`, PowerShell 7+ | `slmgr /dli` é a ferramenta nativa de diagnóstico (não pode ser tratada via script de forma confiável); o PowerShell 7+ amplia cobertura, mas o script foi desenhado para rodar em 5.1. |
 
 **Observação neste ambiente (Windows 11 Pro, VM):** na execução real, nenhuma fonte retornou dados de licença — o script gravou `LicencaSistemaTipo = "Nao identificado"` e `LicencaSistemaDescricao = "Windows 10 Pro"` (via registro) sem interromper o fluxo.
+
+---
+
+## 🌍 Suporte Cross-Platform (PowerShell 7+)
+
+A versão `Inventario-CrossPlatform.ps1` usa abstração por sistema operacional para coletar dados equivalentes em Windows, Linux e macOS.
+
+### Coletado em Todas as Plataformas
+| Categoria | Windows | Linux | macOS |
+|-----------|---------|-------|-------|
+| **Hostname / Usuário / DataHora** | ✅ WMI | ✅ `hostnamectl`/`whoami` | ✅ `scutil`/`whoami` |
+| **SO (Nome, Versão, Build, Arch)** | ✅ `Win32_OperatingSystem` | ✅ `/etc/os-release`, `uname` | ✅ `sw_vers`, `uname` |
+| **Fabricante, Modelo, Serial, UUID** | ✅ `Win32_ComputerSystem` + BIOS | ✅ `dmidecode -t system` (sudo) | ✅ `system_profiler SPHardwareDataType` |
+| **BIOS/UEFI (Versão, Data)** | ✅ `Win32_BIOS` | ✅ `dmidecode -t bios` (sudo) | ✅ `system_profiler` (Apple EFI) |
+| **Secure Boot** | ✅ `Confirm-SecureBootUEFI` | ✅ `mokutil --sb-state` | ❌ N/A |
+| **Uptime** | ✅ `Win32_OperatingSystem.LastBootUpTime` | ✅ `/proc/uptime` | ✅ `sysctl kern.boottime` |
+| **CPU (Modelo, Núcleos, Threads, Clock)** | ✅ `Win32_Processor` | ✅ `lscpu` / `/proc/cpuinfo` | ✅ `sysctl machdep.cpu.*` / `hw.*cpu*` |
+| **RAM (Total, Slots, Tipo, Velocidade)** | ✅ `Win32_PhysicalMemory` | ✅ `dmidecode -t memory` (sudo) + `/proc/meminfo` | ✅ `sysctl hw.memsize` + `system_profiler SPMemoryDataType` |
+| **Disco (Total, Livre, % Livre)** | ✅ `Win32_LogicalDisk` | ✅ `df -B1` | ✅ `df -k /` |
+| **GPU (Modelo, VRAM)** | ✅ `Win32_VideoController` | ✅ `lspci -nn` (VGA/3D/Display) | ✅ `system_profiler SPDisplaysDataType` |
+| **Rede (IPv4, MAC, Interface)** | ✅ `Win32_NetworkAdapterConfiguration` | ✅ `ip -o -4 addr show` + `/sys/class/net/*/address` | ✅ `networksetup` + `ifconfig` |
+| **Softwares Instalados** | ✅ Registry `Uninstall` | ✅ `dpkg-query` / `rpm -qa` / `pacman -Q` / `apk info` + Snap/Flatpak | ✅ `pkgutil --pkgs` + `brew list` + `system_profiler SPApplicationsDataType` |
+| **Licenças do Sistema** | ✅ CIM `SoftwareLicensingProduct` + Registro | ⚠️ "OpenSource (GPL/variações)" | ⚠️ "Proprietário (Apple EULA)" |
+| **Licenças de Software** | ✅ CIM `SoftwareLicensingProduct` | ❌ Não disponível nativamente | ❌ Não disponível nativamente |
+
+### Notas Importantes por Plataforma
+
+#### Linux
+- **`dmidecode` requer `sudo`** para acesso completo a BIOS, memória (tipo/velocidade/slots), placa-mãe. Sem sudo, usa fallbacks (`/proc/cpuinfo`, `/proc/meminfo`, `lscpu`).
+- **Inventário de software** detecta automaticamente o gerenciador de pacotes (dpkg, rpm, pacman, zypper, apk) e também Snap/Flatpak se disponíveis.
+- **Secure Boot** verificado via `mokutil` (disponível em distros com shim UEFI).
+
+#### macOS
+- Informações de hardware via `system_profiler` (nativo, não requer sudo).
+- **RAM tipo/velocidade/slots** via `system_profiler SPMemoryDataType`.
+- **Softwares** combina: `pkgutil` (pkgs .pkg instalados), `brew` (se Homebrew instalado), `system_profiler SPApplicationsDataType` (apps .app).
+- **Licenças** não têm equivalente nativo ao CIM Windows; marca como "Proprietário (Apple EULA)".
+
+#### Windows
+- Funciona igual ao script original `Inventario.ps1` (WMI/CIM + Registry).
+- Licenças via CIM `SoftwareLicensingProduct` e Registry `HKLM\...\CurrentVersion`.
 
 ---
 
