@@ -766,7 +766,7 @@ function Get-NetworkInfo {
                 $name = ($port -match "^(.+?)\n") ? $matches[1].Trim() : ""
                 $device = ($port -match "Device:\s+(\S+)") ? $matches[1].Trim() : ""
                 $mac = ($port -match "Ethernet Address:\s+(\S+)") ? $matches[1].Trim() : ""
-                if ($device -and $ifconfig -match "$device:.*?inet\s+(\d+\.\d+\.\d+\.\d+)") {
+                if ($device -and $ifconfig -match "${device}:.*?inet\s+(\d+\.\d+\.\d+\.\d+)") {
                     $ip = $matches[1]
                     $ipList += $ip
                     if ($mac) { $macList += $mac.ToUpper() }
