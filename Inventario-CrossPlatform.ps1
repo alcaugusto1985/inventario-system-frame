@@ -615,7 +615,15 @@ function Get-MemoryInfo {
             $speed = $firstSpeed
             $type = $firstType
         }
-        $result.SlotsUsed = if ($slots -gt 0) { $slots } else { "-" }
+        
+        # SlotsUsed: se dmidecode falhou (precisa sudo), indica que precisa sudo
+        if ($slots -gt 0) {
+            $result.SlotsUsed = $slots
+        } elseif ($hasDmidecode) {
+            $result.SlotsUsed = "desconhecido (dmidecode precisa de sudo)"
+        } else {
+            $result.SlotsUsed = "-"
+        }
 
         if (-not $type -and $speed -gt 0) {
             if ($speed -ge 4000) { $type = "DDR5" }
@@ -623,11 +631,12 @@ function Get-MemoryInfo {
             elseif ($speed -ge 800) { $type = "DDR3" }
             elseif ($speed -ge 400) { $type = "DDR2" }
         }
-        # TypeSpeed: mostra tipo/velocidade se disponível, senão mostra total RAM
+        # TypeSpeed: para exibição na seção de hardware, mostra apenas tipo/velocidade se detectado
+        # Caso contrário, mostra apenas o total com indicação clara
         if ($type -and $speed -gt 0) { $result.TypeSpeed = "$type - $speed MHz" }
         elseif ($type) { $result.TypeSpeed = $type }
         elseif ($speed -gt 0) { $result.TypeSpeed = "$speed MHz" }
-        elseif ($result.TotalGB -gt 0) { $result.TypeSpeed = "$($result.TotalGB) GB (tipo não detectado - instale dmidecode)" }
+        elseif ($result.TotalGB -gt 0) { $result.TypeSpeed = "$($result.TotalGB) GB" }
         else { $result.TypeSpeed = "-" }
     }
     elseif ($IsMacOS) {
@@ -1435,7 +1444,7 @@ $HtmlContent = @"
         </div>
 
         <div class="kpi-grid">
-            <div class="kpi-card blue"><div class="kpi-title">MEM&Oacute;RIA RAM</div><div class="kpi-value">$TotalRAMGB GB ($RAMSlotsUsed slot usado)</div></div>
+            <div class="kpi-card blue"><div class="kpi-title">MEM&Oacute;RIA RAM</div><div class="kpi-value">$TotalRAMGB GB ($RAMSlotsUsed slot$(if ($RAMSlotsUsed -eq '1') { '' } else { 's' }) usado)</div></div>
             <div class="kpi-card green"><div class="kpi-title">ARMAZENAMENTO LIVRE</div><div class="kpi-value">$TotalFreeGB GB / $TotalDiskGB GB</div></div>
             <div class="kpi-card orange"><div class="kpi-title">PROCESSADOR (CPU)</div><div class="kpi-value" style="font-size:16px;" title="$CPUName">$CPUName</div></div>
             <div class="kpi-card purple"><div class="kpi-title">PROGRAMAS INSTALADOS</div><div class="kpi-value">$AppCount aplicativos</div></div>
