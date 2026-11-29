@@ -259,12 +259,21 @@ $OSPlatform = if ($IsWindows) { "Windows" } elseif ($IsLinux) { "Linux" } elseif
 Write-Host "Sistema Operacional: $OSPlatform" -ForegroundColor Green
 
 # Helper: Executa comando e retorna stdout (string), ou $null se falhar
+# Usa invocação direta (&) em vez de Start-Process para compatibilidade Linux
 function Invoke-CommandSafe {
-    param([string]$Command, [string[]]$Args = @(), [int]$TimeoutSec = 10)
+    param(
+        [string]$Command,
+        [string[]]$Arguments,
+        [int]$TimeoutSec = 10
+    )
     try {
-        $proc = Start-Process -FilePath $Command -ArgumentList $Args -NoNewWindow -RedirectStandardOutput -RedirectStandardError -Wait -PassThru
-        if ($proc.ExitCode -eq 0) {
-            return $proc.StandardOutput.ReadToEnd().Trim()
+        $output = & $Command $Arguments 2>$null
+        if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq $null) {
+            # Garante que retorna string única (join se for array)
+            if ($output -is [System.Array]) {
+                return ($output -join "`n").Trim()
+            }
+            return $output.Trim()
         }
     } catch { }
     return $null
@@ -319,16 +328,16 @@ function Get-SystemInfo {
         } catch { $result.SecureBootText = "Indisponivel (Legacy BIOS)"; $result.SecureBootStatus = "Indisponivel (Legacy BIOS)" }
     }
     elseif ($IsLinux) {
-        # Hostname - múltiplas tentativas
-        $hostname = Invoke-CommandSafe "hostnamectl" "--static"
-        if (-not $hostname) { $hostname = Invoke-CommandSafe "hostname" }
+        # Hostname - múltiplas tentativas (usa caminhos completos para evitar problemas de resolução no PowerShell)
+        $hostname = Invoke-CommandSafe "/usr/bin/hostnamectl" "--static"
+        if (-not $hostname) { $hostname = Invoke-CommandSafe "/usr/bin/hostname" }
         if (-not $hostname -and (Test-Path "/etc/hostname")) { $hostname = (Get-Content "/etc/hostname" -Raw).Trim() }
         if (-not $hostname) { $hostname = $env:HOSTNAME }
         if (-not $hostname) { $hostname = $env:COMPUTERNAME }
         if (-not $hostname) { $hostname = "linux-host" }
         $result.Hostname = $hostname
 
-        $user = Invoke-CommandSafe "whoami"
+        $user = Invoke-CommandSafe "/usr/bin/whoami"
         $result.CurrentUser = if ($user) { "$env:USER@$($result.Hostname)" } else { $env:USER }
 
         # OS Info via /etc/os-release
@@ -340,11 +349,11 @@ function Get-SystemInfo {
         }
         $result.OSName = if ($osRelease.PRETTY_NAME) { "$($osRelease.PRETTY_NAME) $($osRelease.VERSION_ID)" } else { "Linux" }
         $result.OSBuild = $osRelease.BUILD_ID ?? "-"
-        $result.OSArch = (Invoke-CommandSafe "uname" "-m") ?? "-"
+        $result.OSArch = (Invoke-CommandSafe "/usr/bin/uname" "-m") ?? "-"
 
         # Fabricante/Modelo/Serial/UUID - tenta dmidecode (com/sem sudo) E /sys/class/dmi/id/ (sem sudo)
-        $dmiSys = Invoke-CommandSafe "dmidecode" "-t", "system"
-        if (-not $dmiSys) { $dmiSys = Invoke-CommandSafe "sudo" "dmidecode", "-t", "system" }
+        $dmiSys = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "system"
+        if (-not $dmiSys) { $dmiSys = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "system" }
         
         # Fallback: /sys/class/dmi/id/ (legível sem sudo na maioria dos sistemas)
         $sysDmi = @{}
@@ -371,8 +380,8 @@ function Get-SystemInfo {
         if ([string]::IsNullOrWhiteSpace($result.SerialTag)) { $result.SerialTag = "-" }
 
         # BIOS via dmidecode
-        $dmiBios = Invoke-CommandSafe "dmidecode" "-t", "bios"
-        if (-not $dmiBios) { $dmiBios = Invoke-CommandSafe "sudo" "dmidecode", "-t", "bios" }
+        $dmiBios = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "bios"
+        if (-not $dmiBios) { $dmiBios = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "bios" }
         if ($dmiBios) {
             $result.BiosVersion = ($dmiBios -match "Version:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["bios_version"] ?? "-")
             $result.BiosDate    = ($dmiBios -match "Release Date:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["bios_date"] ?? "N/A")
@@ -382,7 +391,7 @@ function Get-SystemInfo {
         }
 
         # Uptime
-        $uptimeSec = Invoke-CommandSafe "cat" "/proc/uptime"
+        $uptimeSec = Invoke-CommandSafe "/usr/bin/cat" "/proc/uptime"
         if ($uptimeSec -match '^(\d+\.?\d*)') {
             $secs = [math]::Floor([double]$matches[1])
             $days = [math]::Floor($secs / 86400)
@@ -394,7 +403,7 @@ function Get-SystemInfo {
         $result.SecureBootText = "N/A (Linux)"
         $result.SecureBootStatus = "N/A (Linux)"
         # Tentar mokutil para Secure Boot
-        $sb = Invoke-CommandSafe "mokutil" "--sb-state"
+        $sb = Invoke-CommandSafe "/usr/bin/mokutil" "--sb-state"
         if ($sb -match "enabled") { $result.SecureBootText = "Ativado (UEFI)"; $result.SecureBootStatus = "Ativado (UEFI)" }
         elseif ($sb -match "disabled") { $result.SecureBootText = "Desativado"; $result.SecureBootStatus = "Desativado" }
     }
@@ -460,7 +469,8 @@ function Get-CPUInfo {
         $result.Clock = if ($CPU.MaxClockSpeed) { [math]::Round($CPU.MaxClockSpeed / 1000, 2).ToString() + " GHz" } else { "-" }
     }
     elseif ($IsLinux) {
-        $lscpu = Invoke-CommandSafe "lscpu"
+        # Força locale C para saída em inglês (regex compatível)
+        $lscpu = Invoke-CommandSafe "env" "LC_ALL=C", "/usr/bin/lscpu"
         if ($lscpu) {
             $modelName = ($lscpu -match "Model name:\s+(.+)") ? $matches[1].Trim() : "-"
             $cpuMHz = ($lscpu -match "CPU MHz:\s+(.+)") ? $matches[1].Trim() : "-"
@@ -474,7 +484,7 @@ function Get-CPUInfo {
             $result.Name = $modelName
             $result.Cores = "$totalCores Fisicos / $totalThreads Logicos"
             $result.CoresHTML = "$totalCores F&iacute;sicos / $totalThreads L&oacute;gicos"
-            $result.Clock = if ($cpuMaxMHz -ne "-") { "[math]::Round($cpuMaxMHz / 1000, 2) GHz" } else { "-" }
+            $result.Clock = if ($cpuMaxMHz -ne "-") { ([math]::Round($cpuMaxMHz / 1000, 2)).ToString() + " GHz" } else { "-" }
         } else {
             # Fallback /proc/cpuinfo
             $cpuinfo = Get-Content "/proc/cpuinfo" -Raw
@@ -551,7 +561,8 @@ function Get-MemoryInfo {
         $result.TotalGB = if ($totalKB -gt 0) { [math]::Round($totalKB / 1MB, 2) } else { 0 }
 
         # Slots e tipo via dmidecode (precisa sudo)
-        $dmiMem = Invoke-CommandSafe "dmidecode" "-t", "memory" -or (Invoke-CommandSafe "sudo" "dmidecode", "-t", "memory")
+        $dmiMem = Invoke-CommandSafe "/usr/sbin/dmidecode" "-t", "memory"
+        if (-not $dmiMem) { $dmiMem = Invoke-CommandSafe "sudo" "/usr/sbin/dmidecode", "-t", "memory" }
         $slots = 0
         $speed = 0
         $type = ""
@@ -613,7 +624,7 @@ function Get-DiskInfo {
     }
     elseif ($IsLinux) {
         # Usa df para sistemas de arquivos montados (exclui tmpfs, devtmpfs, etc.)
-        $df = Invoke-CommandSafe "df" "-h", "--output=source,size,avail,pcent,target", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs"
+        $df = Invoke-CommandSafe "/usr/bin/df" "-h", "--output=source,size,avail,pcent,target", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs"
         if ($df) {
             $lines = $df -split "`n" | Select-Object -Skip 1
             $totalBytes = 0
@@ -629,7 +640,7 @@ function Get-DiskInfo {
             }
         }
         # Melhor: df -B1 (bytes)
-        $dfBytes = Invoke-CommandSafe "df" "-B1", "--output=size,avail", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs"
+        $dfBytes = Invoke-CommandSafe "/usr/bin/df" "-B1", "--output=size,avail", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squashfs"
         if ($dfBytes) {
             $lines = $dfBytes -split "`n" | Select-Object -Skip 1
             $totalBytes = 0
@@ -705,7 +716,7 @@ function Get-GPUInfo {
         }
     }
     elseif ($IsLinux) {
-        $lspci = Invoke-CommandSafe "lspci" "-nn"
+        $lspci = Invoke-CommandSafe "/usr/bin/lspci" "-nn"
         $gpus = $lspci | Select-String "(VGA|3D|Display)"
         $list = @()
         foreach ($g in $gpus) {
@@ -761,7 +772,7 @@ function Get-NetworkInfo {
         $result.HTML = $html
     }
     elseif ($IsLinux) {
-        $ipAddr = Invoke-CommandSafe "ip" "-o", "-4", "addr", "show", "scope", "global"
+        $ipAddr = Invoke-CommandSafe "/usr/sbin/ip" "-o", "-4", "addr", "show", "scope", "global"
         $ipList = @()
         $macList = @()
         $html = ""
@@ -770,7 +781,7 @@ function Get-NetworkInfo {
                 if ($line -match '^\d+:\s+(\S+)\s+.*inet\s+(\d+\.\d+\.\d+\.\d+/\d+)') {
                     $iface = $matches[1]
                     $ip = $matches[2]
-                    $mac = Invoke-CommandSafe "cat" "/sys/class/net/$iface/address"
+                    $mac = Invoke-CommandSafe "/usr/bin/cat" "/sys/class/net/$iface/address"
                     $ipList += $ip
                     if ($mac) { $macList += $mac.ToUpper() }
                     $html += "<div style='margin-bottom: 8px;'><strong>$iface</strong><br><span style='color:#64748b; font-size:13px;'>IPv4: <b>$ip</b> | MAC: $mac</span></div>"
@@ -862,7 +873,7 @@ function Get-SoftwareInfo {
 
         switch ($pkgMgr) {
             "dpkg" {
-                $output = Invoke-CommandSafe "dpkg-query" "-W", "-f='\${Package}\t\${Version}\t\${Maintainer}\t\${Installed-Time}\n'"
+                $output = Invoke-CommandSafe "/usr/bin/dpkg-query" "-W", "-f='\${Package}\t\${Version}\t\${Maintainer}\t\${Installed-Time}\n'"
                 if ($output) {
                     foreach ($line in $output -split "`n") {
                         $parts = $line -split "`t"
@@ -883,7 +894,7 @@ function Get-SoftwareInfo {
                 }
             }
             "rpm" {
-                $output = Invoke-CommandSafe "rpm" "-qa", "--queryformat", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{VENDOR}\t%{INSTALLTIME:date}\n"
+                $output = Invoke-CommandSafe "/usr/bin/rpm" "-qa", "--queryformat", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{VENDOR}\t%{INSTALLTIME:date}\n"
                 if ($output) {
                     foreach ($line in $output -split "`n") {
                         $parts = $line -split "`t"
@@ -899,7 +910,7 @@ function Get-SoftwareInfo {
                 }
             }
             "pacman" {
-                $output = Invoke-CommandSafe "pacman" "-Q"
+                $output = Invoke-CommandSafe "/usr/bin/pacman" "-Q"
                 if ($output) {
                     foreach ($line in $output -split "`n") {
                         $parts = $line -split " "
