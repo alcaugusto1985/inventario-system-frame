@@ -1555,8 +1555,13 @@ function Get-ExcelColName([int]$colNumber) {
 # Melhor: extrair apenas as funções de Excel para um módulo separado. Por simplicidade, replicamos aqui:
 
 function Build-WorksheetXml {
+
+            if ($RowsData.Count -gt 0) {
+    }
     param ([string]$SheetTitle, [string]$SheetSubtitle, [array]$Columns, [array]$RowsData, [bool]$IsActiveTab = $false)
-    $colCount = $Columns.Count; $lastColLetter = Get-ExcelColName $colCount
+    
+        
+$colCount = $Columns.Count; $lastColLetter = Get-ExcelColName $colCount
     $totalRows = 3 + $RowsData.Count; if ($RowsData.Count -eq 0) { $totalRows = 3 }
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
@@ -1592,7 +1597,9 @@ function Build-WorksheetXml {
 
     # Data rows
     $rowNum = 4
-    foreach ($dataRow in $RowsData) {
+    
+    
+foreach ($dataRow in $RowsData) {
         $isZebra = ($rowNum % 2 -ne 0)
         [void]$sb.AppendLine("    <row r=""$rowNum"" ht=""22"" customHeight=""1"">")
         for ($i = 0; $i -lt $colCount; $i++) {
@@ -1624,6 +1631,301 @@ function Build-WorksheetXml {
     [void]$sb.AppendLine('</worksheet>')
     return $sb.ToString()
 }
+
+
+function Save-TheControllerAssetsExcel {
+        
+
+
+
+    param ([string]$FilePath, [array]$Computadores, $Audit)
+    
+    # Headers da planilha TheController (aba "Ativos")
+    $TCCols = @(
+        @{ Name = "Categoria"; Prop = "Categoria"; Width = 16; Align = "C" },
+        @{ Name = "Nome / modelo"; Prop = "NomeModelo"; Width = 35; Align = "L" },
+        @{ Name = "Patrimônio"; Prop = "Patrimonio"; Width = 16; Align = "C" },
+        @{ Name = "Nº de série"; Prop = "SerialTag"; Width = 22; Align = "BoldC" },
+        @{ Name = "Setor"; Prop = "Setor"; Width = 16; Align = "C" },
+        @{ Name = "Usuário"; Prop = "Usuario"; Width = 26; Align = "L" },
+        @{ Name = "Propriedade"; Prop = "Propriedade"; Width = 16; Align = "C" },
+        @{ Name = "Status"; Prop = "Status"; Width = 16; Align = "C" },
+        @{ Name = "Fornecedor"; Prop = "Fornecedor"; Width = 18; Align = "L" },
+        @{ Name = "Custo mensal (R$)"; Prop = "CustoMensal"; Width = 18; Align = "R" },
+        @{ Name = "Observações"; Prop = "Observacoes"; Width = 40; Align = "L" }
+    )
+    
+    # Preparar dados dos computadores para a planilha TheController
+    $TCData = @()
+    foreach ($comp in $Computadores) {
+        # Determina categoria (Desktop/Notebook)
+        $chassis = Get-PropValue $comp "ChassisType"
+        $modelo = Get-PropValue $comp "Modelo"
+        $fabricante = Get-PropValue $comp "Fabricante"
+        $categoria = "Outros"
+        if ($modelo -match "laptop|notebook|portátil|thinkpad|latitude|inspiron|pavilion|envy|spectre|macbook|surface pro|surface laptop|zenbook|ideapad") {
+            $categoria = "Notebook"
+        } elseif ($modelo -match "desktop|tower|workstation|optiplex|precision|thinkcentre|ideacentre|imac|mac pro|surface studio") {
+            $categoria = "Desktop"
+        } elseif ($chassis -and ($chassis -match "portable|laptop|notebook")) {
+            $categoria = "Notebook"
+        } elseif ($chassis -and ($chassis -match "desktop|tower|rack")) {
+            $categoria = "Desktop"
+        }
+        
+        # Fornecedor (marca)
+        $fornecedor = if ($fabricante) {
+            switch -Wildcard ($fabricante.ToLower()) {
+                "*dell*" { "Dell" }
+                "*lenovo*" { "Lenovo" }
+                "*hp*" { "HP" }
+                "*hewlett*" { "HP" }
+                "*apple*" { "Apple" }
+                "*asus*" { "Asus" }
+                "*acer*" { "Acer" }
+                "*microsoft*" { "Microsoft" }
+                "*samsung*" { "Samsung" }
+                "*lg*" { "LG" }
+                "*sony*" { "Sony" }
+                "*toshiba*" { "Toshiba" }
+                "*fujitsu*" { "Fujitsu" }
+                "*panasonic*" { "Panasonic" }
+                "*intel*" { "Intel" }
+                "*amd*" { "AMD" }
+                default { $fabricante }
+            }
+        } else { "-" }
+        
+        $serialTag = Get-PropValue $comp "SerialTag"
+        $serial = if ($serialTag -and $serialTag -ne "-") { $serialTag } else { "Não identificado" }
+        
+        $row = [PSCustomObject]@{
+            Categoria    = $categoria
+            NomeModelo   = "$(Get-PropValue $comp 'Fabricante') $(Get-PropValue $comp 'Modelo')"
+            Patrimonio   = ""  # Vazio - patrimônio não coletado
+            SerialTag    = $serial
+            Setor        = ""  # Vazio - setor não coletado
+            Usuario      = Get-PropValue $comp "Usuario"
+            Propriedade  = "Próprio"
+            Status       = "Em uso"
+            Fornecedor   = $fornecedor
+            CustoMensal  = ""
+            Observacoes  = "Importado via Inventário System Frame em $(Get-Date -Format 'dd/MM/yyyy HH:mm')"
+        }
+        $TCData += $row
+    }
+    
+    # Se não há computadores, cria apenas headers
+    if ($TCData.Count -eq 0) { $TCData = @() }
+    
+    # Gera o XML da planilha
+    
+
+$script:TCCols = $TCCols
+    $script:TCData = $TCData
+    $sheetXml = Build-WorksheetXml "THE CONTROLLER  |  CONTROLE DE ATIVOS" "Planilha de ativos importados automaticamente pelo Inventário System Frame" $script:TCCols $script:TCData $true
+
+
+a o arquivo Excel usando a mesma estrutura OpenXML
+    $tempFolder = Join-Path ([System.IO.Path]::GetTempPath()) ("thecontroller_xlsx_" + [System.Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
+    New-Item -ItemType Directory -Path "$tempFolder\_rels" -Force | Out-Null
+    New-Item -ItemType Directory -Path "$tempFolder\xl" -Force | Out-Null
+    New-Item -ItemType Directory -Path "$tempFolder\xl\_rels" -Force | Out-Null
+    New-Item -ItemType Directory -Path "$tempFolder\xl\worksheets" -Force | Out-Null
+    
+    # Content_Types
+    $contentTypes = @"
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>
+"@
+    [System.IO.File]::WriteAllText("$tempFolder\[Content_Types].xml", $contentTypes, [System.Text.Encoding]::UTF8)
+    
+    # _rels/.rels
+    $dotRels = @"
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>
+"@
+    [System.IO.File]::WriteAllText("$tempFolder\_rels\.rels", $dotRels, [System.Text.Encoding]::UTF8)
+    
+    # xl/_rels/workbook.xml.rels
+    $wbRels = @"
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>
+"@
+    [System.IO.File]::WriteAllText("$tempFolder\xl\_rels\workbook.xml.rels", $wbRels, [System.Text.Encoding]::UTF8)
+    
+    # xl/workbook.xml
+    $wbXml = @"
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <bookViews><workbookView xWindow="0" yWindow="0" windowWidth="25600" windowHeight="14400"/></bookViews>
+  <sheets>
+    <sheet name="Ativos" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>
+"@
+    [System.IO.File]::WriteAllText("$tempFolder\xl\workbook.xml", $wbXml, [System.Text.Encoding]::UTF8)
+    
+    # xl/styles.xml (reutiliza o mesmo do Save-SystemFrameExcel)
+    $stylesXml = @"
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="10">
+    <font><sz val="10"/><color rgb="FF0F172A"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><b/><sz val="14"/><color rgb="FFFFFFFF"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><sz val="9.5"/><color rgb="FFE0E7FF"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><b/><sz val="9.5"/><color rgb="FF1D4ED8"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><b/><sz val="9.5"/><color rgb="FF059669"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><b/><sz val="9.5"/><color rgb="FFDC2626"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><b/><sz val="9.5"/><color rgb="FF64748B"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><b/><sz val="10"/><color rgb="FF0F172A"/><name val="Segoe UI"/><family val="2"/></font>
+    <font><sz val="9"/><color rgb="FF64748B"/><name val="Segoe UI"/><family val="2"/></font>
+  </fonts>
+  <fills count="10">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0F2B92"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF1D4ED8"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF2F2"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
+  </fills>
+  <borders count="3">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FFE2E8F0"/></left>
+      <right style="thin"><color rgb="FFE2E8F0"/></right>
+      <top style="thin"><color rgb="FFE2E8F0"/></top>
+      <bottom style="thin"><color rgb="FFE2E8F0"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FF1D4ED8"/></left>
+      <right style="thin"><color rgb="FF1D4ED8"/></right>
+      <top style="thin"><color rgb="FF1D4ED8"/></top>
+      <bottom style="medium"><color rgb="FF0F2B92"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="18">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+    <xf numFmtId="0" fontId="2" fillId="2" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="3" borderId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="3" borderId="2" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="8" fillId="4" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="6" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="5" fillId="7" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="6" fillId="8" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="7" fillId="9" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>
+"@
+    [System.IO.File]::WriteAllText("$tempFolder\xl\styles.xml", $stylesXml, [System.Text.Encoding]::UTF8)
+    
+    # xl/worksheets/sheet1.xml
+    [System.IO.File]::WriteAllText("$tempFolder\xl\worksheets\sheet1.xml", $sheetXml, [System.Text.Encoding]::UTF8)
+    
+    # Comprimir - usar ZipArchive manual (CreateFromDirectory falha no Linux)
+    $zipNew = "$FilePath.new_$([System.IO.Path]::GetRandomFileName())"
+    try {
+        $files = [System.IO.Directory]::GetFiles($tempFolder, "*", [System.IO.SearchOption]::AllDirectories)
+        $zip = [System.IO.Compression.ZipFile]::Open($zipNew, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($file in $files) {
+                $relativePath = $file.Substring($tempFolder.Length).TrimStart([System.IO.Path]::DirectorySeparatorChar).Replace("\", "/")
+                $entry = $zip.CreateEntry($relativePath, [System.IO.Compression.CompressionLevel]::Optimal)
+                $entryStream = $entry.Open()
+                try {
+                    $fileStream = [System.IO.File]::OpenRead($file)
+                    $fileStream.CopyTo($entryStream)
+                } finally { if ($fileStream) { $fileStream.Dispose() } }
+                $entryStream.Dispose()
+            }
+        } finally { $zip.Dispose() }
+    } catch {
+        Write-Host "[ERRO] Falha ao compilar modelo_ativos_thecontroller.xlsx: $($_.Exception.Message.Split([char]10)[0])" -ForegroundColor Red
+        Add-AuditStep $Audit "TheControllerAssets" "Erro" "Falha ao compilar .xlsx"
+        return $false
+    }
+    
+    # Salvar com retry
+    $attempts = 0; $saved = $false
+    try {
+        while ($attempts -lt 5) {
+            $attempts++
+            try {
+                if (Test-Path -LiteralPath $FilePath) {
+                    if (-not (Test-FileShareAvailable $FilePath)) { throw [System.IO.IOException]::new("Arquivo bloqueado") }
+                    $backup = "$FilePath.antigo_$([System.IO.Path]::GetRandomFileName())"
+                    Rename-Item -LiteralPath $FilePath -NewName $backup -ErrorAction Stop
+                    Rename-Item -LiteralPath $zipNew -NewName $FilePath -ErrorAction Stop
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+                } else {
+                    Rename-Item -LiteralPath $zipNew -NewName $FilePath -ErrorAction Stop
+                }
+                $saved = $true; break
+            } catch {
+                if ($attempts -ge 5) {
+                    $fallback = Join-Path (Split-Path -Path $FilePath -Parent) ("modelo_ativos_thecontroller_Bloqueado_" + (Get-Date -Format "ddMMyyyy_HHmmss") + ".zip")
+                    try {
+                        Copy-Item -LiteralPath $zipNew -Destination $fallback -Force -ErrorAction Stop
+                        Write-Host "[AVISO] Arquivo principal bloqueado. Cópia salva em: $(Split-Path $fallback -Leaf)" -ForegroundColor Yellow
+                        Add-AuditWarning $Audit "Arquivo principal bloqueado. Cópia salva em: $(Split-Path $fallback -Leaf)"
+                    } catch {
+                        Write-Host "[ERRO] Não foi possível gravar modelo_ativos_thecontroller.xlsx: $($_.Exception.Message.Split([char]10)[0])" -ForegroundColor Red
+                        Add-AuditError $Audit "Falha ao gravar modelo_ativos_thecontroller.xlsx: $($_.Exception.Message)"
+                    }
+                } else {
+                    Start-Sleep -Seconds 3
+                }
+            }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $zipNew) { Remove-Item -LiteralPath $zipNew -Force -ErrorAction SilentlyContinue }
+        Remove-Item -Recurse -Force $tempFolder -ErrorAction SilentlyContinue
+    }
+    
+    if ($saved) {
+        
+    $files = [System.IO.Directory]::GetFiles($tempFolder, "*", [System.IO.SearchOption]::AllDirectories)
+    foreach ($f in $files) { Write-Host "  $f ($([System.IO.FileInfo]::new($f).Length) bytes)" -ForegroundColor Gray }
+
+Write-Host "[OK] modelo_ativos_thecontroller.xlsx atualizado com sucesso!" -ForegroundColor Green
+        Write-Host "Arquivo salvo em: $(Split-Path $FilePath -Leaf)" -ForegroundColor Cyan
+        Add-AuditStep $Audit "TheControllerAssets" "OK" "Linhas: $($TCData.Count)"
+    } else {
+        Add-AuditStep $Audit "TheControllerAssets" "Fallback" "Arquivo principal bloqueado"
+    }
+    return $saved
+}
+
 
 function Save-SystemFrameExcel {
     param ([string]$FilePath, [array]$Computadores, [array]$Historico, [array]$Softwares, [array]$ExpectedSheets, $SheetsData, [array]$ExcessRows, $Audit)
@@ -2063,6 +2365,11 @@ Add-AuditStep $Audit "JsonSave" $(if ($jsonSaved) { "OK" } else { "Erro" }) "Inv
 # Salva Excel
 $ExcelSaved = Save-SystemFrameExcel -FilePath $ExcelFile -Computadores $Database.Computadores -Historico $Database.Historico -Softwares $Database.Softwares -ExpectedSheets $ExpectedSheets -SheetsData $SheetsData -ExcessRows $ExcessRows -Audit $Audit
 Add-AuditStep $Audit "Auditoria" "OK" "Abas gravadas: $($ExpectedSheets -join ', ')"
+
+# Salva modelo_ativos_thecontroller.xlsx
+$TheControllerFile = Join-Path $ScriptDir "modelo_ativos_thecontroller.xlsx"
+$TCSaved = Save-TheControllerAssetsExcel -FilePath $TheControllerFile -Computadores $Database.Computadores -Audit $Audit
+Add-AuditStep $Audit "TheControllerAssets" $(if ($TCSaved) { "OK" } else { "Erro" }) "modelo_ativos_thecontroller.xlsx"
 $Audit["AbasExcel"] = $ExpectedSheets; $Audit["Acao"] = $AcaoJson
 $FoundSheets = Get-ExcelSheetNames -FilePath $ExcelFile
 $Missing = $ExpectedSheets | Where-Object { $FoundSheets -notcontains $_ }
