@@ -282,7 +282,13 @@ function Invoke-CommandSafe {
 # Verifica se está rodando como root (UID 0)
 function Test-IsRoot {
     if ($IsLinux -or $IsMacOS) {
-        return ([System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value -eq "0") -or ($env:USER -eq "root") -or (id -u 2>$null -eq "0")
+        # No Linux/macOS: verifica UID via id -u ou variável de ambiente
+        try {
+            $uid = (Invoke-CommandSafe "/usr/bin/id" "-u").Trim()
+            return $uid -eq "0"
+        } catch {
+            return $false
+        }
     }
     # Windows: verifica se é Administrador
     try {
