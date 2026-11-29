@@ -380,12 +380,14 @@ function Get-SystemInfo {
         if ($dmiSys) {
             $result.Fabricante = ($dmiSys -match "Manufacturer:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["board_vendor"] ?? $sysDmi["sys_vendor"] ?? "-")
             $result.Modelo     = ($dmiSys -match "Product Name:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["product_name"] ?? $sysDmi["board_name"] ?? "-")
-            $result.SerialTag  = ($dmiSys -match "Serial Number:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["product_serial"] ?? $sysDmi["board_serial"] ?? "-")
+            $result.SerialTag  = ($dmiSys -match "Serial Number:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["product_serial"] ?? $sysDmi["board_serial"] ?? $sysDmi["chassis_serial"] ?? "-")
             $result.UUID       = ($dmiSys -match "UUID:\s+(.+)") ? $matches[1].Trim() : ($sysDmi["product_uuid"] ?? $null)
         } else {
             $result.Fabricante = $sysDmi["board_vendor"] ?? $sysDmi["sys_vendor"] ?? "-"
             $result.Modelo     = $sysDmi["product_name"] ?? $sysDmi["board_name"] ?? "-"
-            $result.SerialTag  = $sysDmi["product_serial"] ?? $sysDmi["board_serial"] ?? "-"
+            # SerialTag: tenta ler product_serial (requer root), senão mostra aviso
+            $serial = $sysDmi["product_serial"] ?? $sysDmi["board_serial"] ?? $sysDmi["chassis_serial"] ?? $null
+            $result.SerialTag = if ($serial) { $serial } else { "Requer sudo/root para ler (dmidecode ou /sys/class/dmi/id/product_serial)" }
             $result.UUID       = $sysDmi["product_uuid"] ?? $null
         }
         # Garante que não sejam vazios
@@ -732,18 +734,35 @@ function Get-GPUInfo {
         }
     }
     elseif ($IsLinux) {
+        # Usa lspci -v para obter detalhes da GPU (VRAM, clock)
         $lspci = Invoke-CommandSafe "/usr/bin/lspci" "-nn"
-        $gpus = $lspci | Select-String "(VGA|3D|Display)"
+        # Processa linha por linha para filtrar apenas GPUs (VGA, 3D, Display)
+        $gpuLines = $lspci -split "`n" | Where-Object { $_ -match "(VGA|3D|Display)" }
         $list = @()
-        foreach ($g in $gpus) {
-            $name = ($g -match "\[(.+)\]$") ? $matches[1].Trim() : $g.Line.Trim()
-            $list += "$name (Detectado via lspci)"
+        $html = ""
+        foreach ($line in $gpuLines) {
+            # Extrai nome do dispositivo (entre colchetes no final)
+            $name = ($line -match "\[(.+)\]$") ? $matches[1].Trim() : $line.Trim()
+            
+            # Tenta obter VRAM via lspci -v -s <slot>
+            $vram = ""
+            $slot = ($line -split '\s+')[0]  # ex: 00:02.0
+            if ($slot) {
+                $lspciV = Invoke-CommandSafe "/usr/bin/lspci" "-v", "-s", $slot
+                # Procura por "Memory at ... [size=XXM]" ou "[size=XXG]"
+                if ($lspciV -match "Memory at\s+[0-9a-f]+\s+\([^)]*\)\s+\[size=(\d+)([MG])") {
+                    $size = [int]$matches[1]
+                    $unit = $matches[2]
+                    $vram = if ($unit -eq "M") { "$size MB" } elseif ($unit -eq "G") { "$size GB" } else { "$size $unit" }
+                }
+            }
+            
+            $displayName = if ($vram) { "$name • VRAM: $vram" } else { $name }
+            $list += $displayName
+            $html += "<div style='margin-bottom: 8px;'><strong>$([System.Net.WebUtility]::HtmlEncode($displayName))</strong></div>"
         }
         $result.List = if ($list.Count -gt 0) { $list -join " | " } else { "-" }
-        $result.HTML = ""
-        foreach ($g in $gpus) {
-            $result.HTML += "<div style='margin-bottom: 8px;'><strong>$([System.Net.WebUtility]::HtmlEncode($g.Line.Trim()))</strong></div>"
-        }
+        $result.HTML = $html
     }
     elseif ($IsMacOS) {
         $spDisplays = Invoke-CommandSafe "system_profiler" "SPDisplaysDataType"
@@ -889,32 +908,39 @@ function Get-SoftwareInfo {
 
         switch ($pkgMgr) {
             "dpkg" {
-                $output = Invoke-CommandSafe "/usr/bin/dpkg-query" "-W", "-f='\${Package}\t\${Version}\t\${Maintainer}\t\${Installed-Time}\n'"
+                # Filtra apenas pacotes instalados manualmente (status "install ok installed" e não automático)
+                $output = Invoke-CommandSafe "/usr/bin/dpkg-query" "-W", "-f='\${Package}\t\${Version}\t\${Maintainer}\t\${Installed-Time}\t\${Status}\n'"
                 if ($output) {
                     foreach ($line in $output -split "`n") {
                         $parts = $line -split "`t"
-                        if ($parts.Count -ge 2) {
-                            $date = "-"
-                            if ($parts.Count -ge 4 -and $parts[3] -match '^\d+$') {
-                                $dt = [DateTimeOffset]::FromUnixTimeSeconds([long]$parts[3]).DateTime
-                                $date = $dt.ToString("dd/MM/yyyy")
-                            }
-                            $apps += [PSCustomObject]@{
-                                DisplayName = $parts[0].Trim("'")
-                                DisplayVersion = $parts[1].Trim("'")
-                                Publisher = if ($parts.Count -ge 3) { $parts[2].Trim("'") } else { "-" }
-                                InstallDate = $date
+                        if ($parts.Count -ge 5 -and $parts[4] -like "*install ok installed*") {
+                            # Verifica se não foi instalado automaticamente (auto-installed)
+                            $isAuto = $false
+                            try { $autoCheck = Invoke-CommandSafe "/usr/bin/apt-mark" "showauto" ; $isAuto = $autoCheck -split "`n" -contains $parts[0].Trim("'") } catch { }
+                            if (-not $isAuto) {
+                                $date = "-"
+                                if ($parts.Count -ge 4 -and $parts[3] -match '^\d+$') {
+                                    $dt = [DateTimeOffset]::FromUnixTimeSeconds([long]$parts[3]).DateTime
+                                    $date = $dt.ToString("dd/MM/yyyy")
+                                }
+                                $apps += [PSCustomObject]@{
+                                    DisplayName = $parts[0].Trim("'")
+                                    DisplayVersion = $parts[1].Trim("'")
+                                    Publisher = if ($parts.Count -ge 3) { $parts[2].Trim("'") } else { "-" }
+                                    InstallDate = $date
+                                }
                             }
                         }
                     }
                 }
             }
             "rpm" {
-                $output = Invoke-CommandSafe "/usr/bin/rpm" "-qa", "--queryformat", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{VENDOR}\t%{INSTALLTIME:date}\n"
+                # Filtra por razão de instalação (user = instalado pelo usuário)
+                $output = Invoke-CommandSafe "/usr/bin/rpm" "-qa", "--queryformat", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{VENDOR}\t%{INSTALLTIME:date}\t%{INSTALLREASON}\n"
                 if ($output) {
                     foreach ($line in $output -split "`n") {
                         $parts = $line -split "`t"
-                        if ($parts.Count -ge 2) {
+                        if ($parts.Count -ge 5 -and $parts[4] -eq "user") {
                             $apps += [PSCustomObject]@{
                                 DisplayName = $parts[0]
                                 DisplayVersion = $parts[1]
@@ -926,7 +952,8 @@ function Get-SoftwareInfo {
                 }
             }
             "pacman" {
-                $output = Invoke-CommandSafe "/usr/bin/pacman" "-Q"
+                # -Qe = apenas pacotes instalados explicitamente pelo usuário (não dependências)
+                $output = Invoke-CommandSafe "/usr/bin/pacman" "-Qe"
                 if ($output) {
                     foreach ($line in $output -split "`n") {
                         $parts = $line -split " "
@@ -934,7 +961,7 @@ function Get-SoftwareInfo {
                             $apps += [PSCustomObject]@{
                                 DisplayName = $parts[0]
                                 DisplayVersion = $parts[1]
-                                Publisher = "Arch Linux Repository"
+                                Publisher = "Arch Linux Repository (user installed)"
                                 InstallDate = "-"
                             }
                         }
