@@ -5,3 +5,4 @@
 # Arquivos de log e testes locais
 *.log
 
+.html
