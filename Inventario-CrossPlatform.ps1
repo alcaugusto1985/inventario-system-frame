@@ -1555,13 +1555,9 @@ function Get-ExcelColName([int]$colNumber) {
 # Melhor: extrair apenas as funções de Excel para um módulo separado. Por simplicidade, replicamos aqui:
 
 function Build-WorksheetXml {
-
-            if ($RowsData.Count -gt 0) {
-    }
     param ([string]$SheetTitle, [string]$SheetSubtitle, [array]$Columns, [array]$RowsData, [bool]$IsActiveTab = $false)
     
-        
-$colCount = $Columns.Count; $lastColLetter = Get-ExcelColName $colCount
+    $colCount = $Columns.Count; $lastColLetter = Get-ExcelColName $colCount
     $totalRows = 3 + $RowsData.Count; if ($RowsData.Count -eq 0) { $totalRows = 3 }
     $sb = New-Object System.Text.StringBuilder
     [void]$sb.AppendLine('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>')
@@ -1729,10 +1725,10 @@ $script:TCCols = $TCCols
 a o arquivo Excel usando a mesma estrutura OpenXML
     $tempFolder = Join-Path ([System.IO.Path]::GetTempPath()) ("thecontroller_xlsx_" + [System.Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
-    New-Item -ItemType Directory -Path "$tempFolder\_rels" -Force | Out-Null
-    New-Item -ItemType Directory -Path "$tempFolder\xl" -Force | Out-Null
-    New-Item -ItemType Directory -Path "$tempFolder\xl\_rels" -Force | Out-Null
-    New-Item -ItemType Directory -Path "$tempFolder\xl\worksheets" -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $tempFolder '_rels') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $tempFolder 'xl') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $tempFolder 'xl/_rels') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $tempFolder 'xl/worksheets') -Force | Out-Null
     
     # Content_Types
     $contentTypes = @"
@@ -1745,7 +1741,7 @@ a o arquivo Excel usando a mesma estrutura OpenXML
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
 </Types>
 "@
-    [System.IO.File]::WriteAllText("$tempFolder\[Content_Types].xml", $contentTypes, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $tempFolder '[Content_Types].xml'), $contentTypes, [System.Text.Encoding]::UTF8)
     
     # _rels/.rels
     $dotRels = @"
@@ -1754,7 +1750,7 @@ a o arquivo Excel usando a mesma estrutura OpenXML
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>
 "@
-    [System.IO.File]::WriteAllText("$tempFolder\_rels\.rels", $dotRels, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $tempFolder '_rels/.rels'), $dotRels, [System.Text.Encoding]::UTF8)
     
     # xl/_rels/workbook.xml.rels
     $wbRels = @"
@@ -1764,7 +1760,7 @@ a o arquivo Excel usando a mesma estrutura OpenXML
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>
 "@
-    [System.IO.File]::WriteAllText("$tempFolder\xl\_rels\workbook.xml.rels", $wbRels, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $tempFolder 'xl/_rels/workbook.xml.rels'), $wbRels, [System.Text.Encoding]::UTF8)
     
     # xl/workbook.xml
     $wbXml = @"
@@ -1776,7 +1772,7 @@ a o arquivo Excel usando a mesma estrutura OpenXML
   </sheets>
 </workbook>
 "@
-    [System.IO.File]::WriteAllText("$tempFolder\xl\workbook.xml", $wbXml, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $tempFolder 'xl/workbook.xml'), $wbXml, [System.Text.Encoding]::UTF8)
     
     # xl/styles.xml (reutiliza o mesmo do Save-SystemFrameExcel)
     $stylesXml = @"
@@ -1847,15 +1843,16 @@ a o arquivo Excel usando a mesma estrutura OpenXML
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>
 "@
-    [System.IO.File]::WriteAllText("$tempFolder\xl\styles.xml", $stylesXml, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $tempFolder 'xl/styles.xml'), $stylesXml, [System.Text.Encoding]::UTF8)
     
     # xl/worksheets/sheet1.xml
-    [System.IO.File]::WriteAllText("$tempFolder\xl\worksheets\sheet1.xml", $sheetXml, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $tempFolder 'xl/worksheets/sheet1.xml'), $sheetXml, [System.Text.Encoding]::UTF8)
     
     # Comprimir - usar ZipArchive manual (CreateFromDirectory falha no Linux)
     $zipNew = "$FilePath.new_$([System.IO.Path]::GetRandomFileName())"
     try {
-        $files = [System.IO.Directory]::GetFiles($tempFolder, "*", [System.IO.SearchOption]::AllDirectories)
+        # Use Get-ChildItem with -LiteralPath and -Force to handle square brackets in [Content_Types].xml and hidden directories like _rels
+        $files = Get-ChildItem -LiteralPath $tempFolder -Recurse -Force -File | Select-Object -ExpandProperty FullName
         $zip = [System.IO.Compression.ZipFile]::Open($zipNew, [System.IO.Compression.ZipArchiveMode]::Create)
         try {
             foreach ($file in $files) {
@@ -1913,11 +1910,7 @@ a o arquivo Excel usando a mesma estrutura OpenXML
     }
     
     if ($saved) {
-        
-    $files = [System.IO.Directory]::GetFiles($tempFolder, "*", [System.IO.SearchOption]::AllDirectories)
-    foreach ($f in $files) { Write-Host "  $f ($([System.IO.FileInfo]::new($f).Length) bytes)" -ForegroundColor Gray }
-
-Write-Host "[OK] modelo_ativos_thecontroller.xlsx atualizado com sucesso!" -ForegroundColor Green
+        Write-Host "[OK] modelo_ativos_thecontroller.xlsx atualizado com sucesso!" -ForegroundColor Green
         Write-Host "Arquivo salvo em: $(Split-Path $FilePath -Leaf)" -ForegroundColor Cyan
         Add-AuditStep $Audit "TheControllerAssets" "OK" "Linhas: $($TCData.Count)"
     } else {
